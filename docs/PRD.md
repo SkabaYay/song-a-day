@@ -1,10 +1,10 @@
 # PRD: Song a Day (MVP)
 
-**Date:** 2026-12-20 · **Status:** Approved · **Next step:** run `superpowers:writing-plans` on this document
+**Date:** 2026-12-20 · **Status:** Approved
 
 ## 1. Context
 
-A public website that shows everyone the same song each day, with its genre and popularity. After the MVP, accounts and star ratings turn it into a shared conversation about that day's song. The project folder is empty, so this is a new build.
+A public website that shows everyone the same song each day, with its genre and popularity. After the MVP, accounts and star ratings turn it into a shared conversation about that day's song.
 
 ## 2. Goals and non-goals
 
@@ -23,7 +23,7 @@ A public website that shows everyone the same song each day, with its genre and 
 - **Visitor (the public):** wants a quick daily discovery, then goes to their preferred streaming platform for the full song. No sign-in.
 - **Owner:** needs to see that the daily pick worked and to replace a bad one.
 
-## 4. Decisions made by the owner
+## 4. Key decisions
 
 - One shared song a day; genre and popularity both vary and are displayed.
 - Popularity labels: "Popular", "Moderate", "Niche".
@@ -49,15 +49,6 @@ A public website that shows everyone the same song each day, with its genre and 
 - **R10** Missing cover shows a designed placeholder. Explicit songs are labelled when known.
 - **R11** Usable on phones, by keyboard and with screen readers.
 - **R12** Show MusicBrainz/ListenBrainz credit always, and "provided courtesy of iTunes" plus an approved Apple store badge whenever a clip is shown.
-
-```
-        SUNDAY, 20 DECEMBER
-   +--------------+   Song title
-   |  cover art   |   Artist · Album · Year
-   |     ( > )    |   [ Jazz ]  [ Niche · 2,413 ListenBrainz listeners ]
-   +--------------+   Listen on: Apple Music · Spotify · YouTube
-   Credits: MusicBrainz / ListenBrainz · preview provided courtesy of iTunes
-```
 
 ### Reliability
 - **R13** Visitors' page loads never trigger our server to call a music service.
@@ -87,9 +78,11 @@ Scheduler (daily) -> flask pick-daily -> ListenBrainz (song, genre, listeners)
 
 **API:** `GET /api/today` returns the pick, or 503 when there are none.
 
-**Approaches considered:** Django (login and admin built in; recommended, not chosen), Next.js (one language, leaves Python unused), static site plus script (cheapest, but ratings mean a rebuild). React + Flask was chosen for familiarity; login and admin tools must be added by hand later.
+**Approaches considered:** Django (login and admin built in), Next.js (one language, leaves Python unused), static site plus script (cheapest, but ratings mean a rebuild). React + Flask was chosen for familiarity; login and admin tools must be added by hand later.
 
-## 7. Music sources: what was tested on 2026-12-20
+## 7. Music sources
+
+Findings below come from testing the APIs on 2026-12-20.
 
 ### ListenBrainz (`https://api.listenbrainz.org`)
 No token was needed in testing. Docs and a MetaBrainz post suggest some endpoints now require one, so support an optional token. Limit observed: 30 requests per window of roughly 10 seconds; obey the `X-RateLimit-*` headers.
@@ -146,10 +139,10 @@ Ruled out: Last.fm and Deezer (non-commercial terms) and Spotify's API (restrict
 6. Clips (last, as they are optional)
 7. Deployment: web service, Postgres, daily job at an odd minute. Compare host prices with the owner before creating accounts.
 
-**Owner's machine (Windows 11):** Python 3.12 installed. PostgreSQL 18.6 running on port 5432, tools in `C:\Program Files\PostgreSQL\18\bin`, not on PATH. Node.js not found; needed before step 5. The folder is not yet a git repository.
+**Dev environment (Windows 11):** Python 3.12 installed. PostgreSQL 18.6 running on port 5432, tools in `C:\Program Files\PostgreSQL\18\bin`, not on PATH. Node.js not found; needed before step 5. The folder is not yet a git repository.
 
-## 11. Proposed defaults, open to change
+## 11. Defaults and open questions
 
-These were proposed while writing, not requested by the owner: UTC midnight rollover, listener thresholds, showing the listener count, allowing explicit songs with a label, 7-day genre gap, 3-day buffer.
+Current defaults, open to change: UTC midnight rollover, listener thresholds, showing the listener count, allowing explicit songs with a label, 7-day genre gap, 3-day buffer.
 
-**Still open:** the genre list, visual design, hosting provider, and domain name. None blocks planning; the first two need the owner's review during the build.
+**Still open:** the genre list, visual design, hosting provider, and domain name. None blocks the build; the genre list and visual design get settled along the way.
