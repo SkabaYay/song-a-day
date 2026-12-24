@@ -88,3 +88,10 @@ def test_each_test_starts_with_no_songs(session, attempt):
     assert session.scalars(select(Song)).all() == []
 
     save(session, **TAKE_FIVE)
+
+
+@pytest.mark.parametrize("blank", ["", "   ", "\t\n"])
+@pytest.mark.parametrize("detail", ["title", "artist"])
+def test_song_with_a_blank_title_or_artist_is_refused(session, detail, blank):
+    with pytest.raises(IntegrityError, match=f"songs_{detail}_not_blank"):
+        save(session, **{**TAKE_FIVE, detail: blank})

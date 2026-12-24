@@ -1,6 +1,8 @@
 from flask_sqlalchemy import SQLAlchemy
-from sqlalchemy import MetaData, Uuid
+from sqlalchemy import CheckConstraint, MetaData, Uuid, event
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
+
+from songaday.matching import matching_key
 
 
 class Base(DeclarativeBase):
@@ -23,6 +25,10 @@ class Song(db.Model):
     """A song chosen for a daily pick. Every row counts as used: see ADR-0001."""
 
     __tablename__ = "songs"
+    __table_args__ = (
+        CheckConstraint(r"title ~ '\S'", name="title_not_blank"),
+        CheckConstraint(r"artist ~ '\S'", name="artist_not_blank"),
+    )
 
     id: Mapped[int] = mapped_column(primary_key=True)
     recording_mbid: Mapped[str] = mapped_column(Uuid(as_uuid=False), unique=True)
@@ -35,3 +41,13 @@ class Song(db.Model):
     clip_url: Mapped[str | None]
     # None means unknown, which is not the same as "not explicit".
     explicit: Mapped[bool | None]
+    # Set below on every save. Never set it yourself.
+    matching_key: Mapped[str] = mapped_column(unique=True)
+
+
+@event.listens_for(Song, "before_insert")
+@event.listens_for(Song, "before_update")
+def set_matching_key(_mapper, _connection, song):
+    # Postgres refuses a missing title or artist, so leave that to it.
+    if song.title is not None and song.artist is not None:
+        song.matching_key = matching_key(song.title, song.artist)
