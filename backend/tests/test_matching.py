@@ -1,7 +1,7 @@
 """Which Songs Postgres treats as the same, whatever they are called."""
 
 import pytest
-from sqlalchemy import func, select, update
+from sqlalchemy import func, insert, select, update
 from sqlalchemy.exc import IntegrityError
 
 from songaday.models import Song
@@ -143,6 +143,17 @@ def test_featured_artists_are_ignored(session, word):
     assert_same(session, ("Smooth", "Santana"), ("Smooth", f"Santana {word} Rob Thomas"))
 
 
+@pytest.mark.parametrize("word", ["feat.", "ft.", "featuring"])
+def test_featured_artists_are_ignored_after_a_number(session, word):
+    assert_same(
+        session, ("Sugar", "Maroon 5"), ("Sugar", f"Maroon 5 {word} Nicki Minaj")
+    )
+
+
+def test_featured_artists_in_a_title_are_ignored_after_a_number(session):
+    assert_same(session, ("Summer 69", "Artist"), ("Summer 69 feat. Someone", "Artist"))
+
+
 @pytest.mark.parametrize("title", ["Smooth (ft. Rob Thomas)", "Smooth feat. Rob Thomas"])
 def test_featured_artists_in_a_title_are_ignored(session, title):
     assert_same(session, ("Smooth", "Santana"), (title, "Santana"))
@@ -225,4 +236,16 @@ def test_a_bulk_update_cannot_skip_the_matching_key(session):
             update(Song)
             .where(Song.title == "Blue Rondo")
             .values(title="Take Five (Live)")
+        )
+
+
+def test_a_bulk_insert_cannot_set_its_own_matching_key(session):
+    with pytest.raises(RuntimeError, match="matching key"):
+        session.execute(
+            insert(Song).values(
+                recording_mbid="99999999-9999-4999-8999-999999999999",
+                title="Take Five",
+                artist="Artist",
+                matching_key="something unique",
+            )
         )

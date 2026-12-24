@@ -62,11 +62,12 @@ def set_matching_key(_mapper, _connection, song):
 
 
 @event.listens_for(Session, "do_orm_execute")
-def refuse_bulk_song_updates(statement):
-    # These skip the step above, which would leave the key out of date.
-    if statement.is_update and statement.bind_mapper is Song.__mapper__:
+def refuse_bulk_song_changes(statement):
+    # These skip the step above, which could leave a Song with the wrong key.
+    changes = statement.is_insert or statement.is_update
+    if changes and statement.bind_mapper is Song.__mapper__:
         raise RuntimeError(
-            "Change Songs one at a time, so that each matching key is updated."
+            "Save Songs one at a time, so that each matching key is set."
         )
 
 

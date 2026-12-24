@@ -12,7 +12,7 @@ WHOLE_LETTERS = {"ø": "o", "ł": "l", "đ": "d", "ı": "i", "æ": "ae", "œ": "
 FEATURED = re.compile(
     r"""
     (?: (?<=[(\[]) (?:feat|ft|featuring) \b \.?     # "(feat Someone)"
-      | (?<!\S) (?<!\d\s) (?:feat\. | ft\. | featuring\s)  # but not "10 ft. tall"
+      | (?<!\S) (?:feat\. | ft\. | featuring\s)
     )
     [^()\[\]]*?                       # the credit runs up to...
     (?= \s-\s | [()\[\]] | $ )        # ...a dash, a bracket or the end
@@ -50,7 +50,9 @@ def matching_key(title, artist):
 
 
 def _title_key(title):
-    folded = FEATURED.sub(" ", _fold(title))
+    # "10 Ft. Tall" is a height, not a credit. Without its dot it is left alone.
+    folded = re.sub(r"(?<=\d\sft)\.", " ", _fold(title))
+    folded = FEATURED.sub(" ", folded)
     return _words(_without_versions(folded)) or _as_written(title)
 
 
