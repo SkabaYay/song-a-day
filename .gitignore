@@ -1,2 +1,7 @@
 # Local settings, including passwords
 .env
+
+# Python
+.venv/
+__pycache__/
+.pytest_cache/

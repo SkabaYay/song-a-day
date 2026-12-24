@@ -17,3 +17,24 @@ The script asks for the `postgres` password, which it never displays or saves. I
 It is safe to run again. If `.env` already exists, the script asks before replacing it. Replacing it also gives the `songaday` login a new password; keeping it leaves the password alone.
 
 If PostgreSQL is installed elsewhere or uses another port, add `-PgBin "D:\path\to\bin"` or `-Port 5433`.
+
+## Backend
+
+You need Python 3.12. From the repo root, in PowerShell, install the packages:
+
+```powershell
+cd backend
+py -3.12 -m venv .venv
+.venv\Scripts\python -m pip install -r requirements-dev.txt
+```
+
+Then, still in `backend`:
+
+```powershell
+.venv\Scripts\python -m pytest                       # run the tests
+.venv\Scripts\python -m flask --app songaday run     # start the app
+```
+
+The app has no pages yet, so every address returns "Not Found".
+
+The tests use only the database in `TEST_DATABASE_URL`. They refuse to start if it is missing or if the database's name doesn't end in `_test`.
