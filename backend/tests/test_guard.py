@@ -9,6 +9,8 @@ import pytest
 
 BACKEND = Path(__file__).resolve().parents[1]
 SAFE_URL = "postgresql://u:hidden@localhost/other_test"
+# Any quick test will do for runs that should be refused.
+HARMLESS_TEST = "test_missing_database_url_is_named"
 
 
 def run_pytest(test, **settings):
@@ -37,7 +39,7 @@ def assert_refused(run, message):
 def test_refuses_when_test_database_url_is_missing():
     # DATABASE_URL looks safe here, and must still not be used instead.
     run = run_pytest(
-        "test_missing_database_url_is_named",
+        HARMLESS_TEST,
         TEST_DATABASE_URL="",
         DATABASE_URL=SAFE_URL,
     )
@@ -55,12 +57,17 @@ def test_refuses_when_test_database_url_is_missing():
         "postgresql://u:hidden@localhost/songaday_test?dbname=songaday",
         # With no name, Postgres chooses a database itself.
         "postgresql://u:hidden@localhost",
+        # Postgres ignores everything after a null character...
+        "postgresql://u:hidden@localhost/songaday%00_test",
+        "postgresql://u:hidden@localhost/songaday_test?host=localhost%00",
+        # ...and after the 63rd character of a name.
+        f"postgresql://u:hidden@localhost/{'a' * 63}_test",
     ],
 )
 def test_refuses_a_database_not_named_as_a_test_database(url):
-    run = run_pytest("test_missing_database_url_is_named", TEST_DATABASE_URL=url)
+    run = run_pytest(HARMLESS_TEST, TEST_DATABASE_URL=url)
 
-    assert_refused(run, "must end in _test")
+    assert_refused(run, "TEST_DATABASE_URL must")
 
 
 def test_app_created_without_settings_uses_the_test_database():
