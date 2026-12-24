@@ -1,6 +1,14 @@
+import datetime
+
 from flask_sqlalchemy import SQLAlchemy
-from sqlalchemy import CheckConstraint, MetaData, Uuid, event
-from sqlalchemy.orm import DeclarativeBase, Mapped, Session, mapped_column
+from sqlalchemy import CheckConstraint, ForeignKey, MetaData, Uuid, event
+from sqlalchemy.orm import (
+    DeclarativeBase,
+    Mapped,
+    Session,
+    mapped_column,
+    relationship,
+)
 
 from songaday.matching import matching_key
 
@@ -60,3 +68,24 @@ def refuse_bulk_song_updates(statement):
         raise RuntimeError(
             "Change Songs one at a time, so that each matching key is updated."
         )
+
+
+class DailyPick(db.Model):
+    """The one song for a UTC date, with its details as they were when picked."""
+
+    __tablename__ = "daily_picks"
+    __table_args__ = (
+        CheckConstraint(
+            "popularity_label IN ('Popular', 'Moderate', 'Niche')",
+            name="popularity_label_known",
+        ),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    date: Mapped[datetime.date] = mapped_column(unique=True)
+    song_id: Mapped[int] = mapped_column(ForeignKey(Song.id), unique=True)
+    genre: Mapped[str]
+    popularity_label: Mapped[str]
+    listener_count: Mapped[int]
+
+    song: Mapped[Song] = relationship()
