@@ -1,13 +1,13 @@
 """Which Songs Postgres treats as the same, whatever they are called."""
 
 import pytest
-from sqlalchemy import func, select
+from sqlalchemy import func, select, update
 from sqlalchemy.exc import IntegrityError
 
 from songaday.models import Song
 
 
-def save(session, *songs):
+def save_songs(session, *songs):
     for number, (title, artist) in enumerate(songs, start=1):
         # Different recordings, so only the title and artist can clash.
         mbid = f"00000000-0000-4000-8000-{number:012}"
@@ -17,13 +17,13 @@ def save(session, *songs):
 
 def assert_same(session, first, second):
     with pytest.raises(IntegrityError, match="uq_songs_matching_key"):
-        save(session, first, second)
+        save_songs(session, first, second)
     session.rollback()
     assert session.scalar(select(func.count()).select_from(Song)) == 1
 
 
 def assert_different(session, first, second):
-    save(session, first, second)
+    save_songs(session, first, second)
     assert session.scalar(select(func.count()).select_from(Song)) == 2
 
 
@@ -45,7 +45,13 @@ def test_case_accents_punctuation_and_spacing_are_ignored(session, first, second
 
 @pytest.mark.parametrize(
     ("first", "second"),
-    [("Beyoncé", "BEYONCE"), ("Røyksopp", "Royksopp"), ("AC/DC", "ac dc")],
+    [
+        ("Beyoncé", "BEYONCE"),
+        ("Røyksopp", "Royksopp"),
+        ("AC/DC", "ac dc"),
+        ("J.S. Bach", "J. S. Bach"),
+        ("R.E.M.", "R.E.M"),
+    ],
 )
 def test_artists_are_compared_the_same_way(session, first, second):
     assert_same(session, ("Title", first), ("Title", second))
@@ -71,7 +77,7 @@ def test_title_and_artist_are_not_run_together(session):
         "Take Five – Live",
         "Take Five [Live]",
         "Take Five (Live at Carnegie Hall, 1963)",
-        "Take Five - Live at Carnegie Hall - New York",
+        "Take Five - Live at Carnegie Hall, New York",
         "Take Five - 2011 Remaster",
         "Take Five (Remastered 2011)",
         "Take Five (2011 Digital Remaster)",
@@ -86,6 +92,10 @@ def test_title_and_artist_are_not_run_together(session):
         "Take Five - Live - 2011 Remaster",
         "Take Five (feat. Someone) [Live]",
         "Take Five (Remix feat. Someone)",
+        "Take Five (feat Someone)",
+        "Take Five (Re-mastered)",
+        "Take Five (50th Anniversary Remaster)",
+        "Take Five (Extended Radio Edit)",
     ],
 )
 def test_versions_of_a_title_are_the_same_song(session, version):
@@ -106,6 +116,20 @@ def test_versions_of_a_title_are_the_same_song(session, version):
         ("Acoustic", "Demo"),
         ("Rock (I Live for You)", "Rock"),
         ("Half-Live", "Half"),
+        # Other words beside a version word may name a different Song.
+        ("Sgt. Pepper - Remastered 2009", "Sgt. Pepper - Reprise / Remastered 2009"),
+        ("Bells (Side One, 2009 Remaster)", "Bells (Side Two, 2009 Remaster)"),
+        ("Suite (Movement 1 Remix)", "Suite (Movement 2 Remix)"),
+        # Only the last piece after a dash can be a version.
+        ("Symphony - Live in Berlin - I. Allegro", "Symphony - Live in Berlin - II. Andante"),
+        ("Suite - 2011 Remaster - Allegro", "Suite - 2011 Remaster - Andante"),
+        # "Ft" and "feat" are also ordinary words.
+        ("Six Ft Under", "Six Ft Deep"),
+        ("10 Ft. Tall", "10 Ft. Down"),
+        ("A Feat of Strength", "A Feat of Love"),
+        ("Nocturne in E♭ major", "Nocturne in E major"),
+        ("Nocturne in C# minor", "Nocturne in C minor"),
+        ("Love 2.0", "Love 20"),
         # Punctuation is ignored, but the words around it are not joined.
         ("Now Here", "Nowhere"),
     ],
@@ -147,7 +171,7 @@ def test_letters_from_other_scripts_are_kept(session, first, second):
 
 
 @pytest.mark.parametrize(
-    ("first", "second"), [("???", "!!!"), ("(Live)", "(Demo)"), ("+", "=")]
+    ("first", "second"), [("???", "!!!"), ("(Live)", "(Demo)"), ("+", "="), ("❤️", "☀️")]
 )
 def test_titles_left_empty_are_compared_as_written(session, first, second):
     assert_different(session, (first, "Artist"), (second, "Artist"))
@@ -160,7 +184,7 @@ def test_titles_compared_as_written_ignore_outer_spaces(session):
 def test_original_title_and_artist_are_stored_unchanged(session):
     title, artist = "Déjà Vu (Live) – 2011 Remaster", "Beyoncé feat. JAY‐Z"
 
-    save(session, (title, artist))
+    save_songs(session, (title, artist))
     session.expunge_all()
 
     song = session.scalars(select(Song)).one()
@@ -168,7 +192,7 @@ def test_original_title_and_artist_are_stored_unchanged(session):
 
 
 def test_a_key_set_by_the_caller_is_replaced(session):
-    save(session, ("Take Five", "Artist"))
+    save_songs(session, ("Take Five", "Artist"))
     mbid = "99999999-9999-4999-8999-999999999999"
     session.add(
         Song(
@@ -184,10 +208,21 @@ def test_a_key_set_by_the_caller_is_replaced(session):
 
 
 def test_correcting_a_title_updates_what_it_matches(session):
-    save(session, ("Tkae Five", "Artist"), ("Blue Rondo", "Artist"))
+    save_songs(session, ("Tkae Five", "Artist"), ("Blue Rondo", "Artist"))
     typo = session.scalars(select(Song).where(Song.title == "Tkae Five")).one()
 
     typo.title = "Blue Rondo (Live)"
 
     with pytest.raises(IntegrityError, match="uq_songs_matching_key"):
         session.commit()
+
+
+def test_a_bulk_update_cannot_skip_the_matching_key(session):
+    save_songs(session, ("Take Five", "Artist"), ("Blue Rondo", "Artist"))
+
+    with pytest.raises(RuntimeError, match="matching key"):
+        session.execute(
+            update(Song)
+            .where(Song.title == "Blue Rondo")
+            .values(title="Take Five (Live)")
+        )

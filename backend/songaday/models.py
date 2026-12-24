@@ -1,6 +1,6 @@
 from flask_sqlalchemy import SQLAlchemy
 from sqlalchemy import CheckConstraint, MetaData, Uuid, event
-from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
+from sqlalchemy.orm import DeclarativeBase, Mapped, Session, mapped_column
 
 from songaday.matching import matching_key
 
@@ -51,3 +51,12 @@ def set_matching_key(_mapper, _connection, song):
     # Postgres refuses a missing title or artist, so leave that to it.
     if song.title is not None and song.artist is not None:
         song.matching_key = matching_key(song.title, song.artist)
+
+
+@event.listens_for(Session, "do_orm_execute")
+def refuse_bulk_song_updates(statement):
+    # These skip the step above, which would leave the key out of date.
+    if statement.is_update and statement.bind_mapper is Song.__mapper__:
+        raise RuntimeError(
+            "Change Songs one at a time, so that each matching key is updated."
+        )

@@ -11,7 +11,9 @@ WHOLE_LETTERS = {"ø": "o", "ł": "l", "đ": "d", "ı": "i", "æ": "ae", "œ": "
 # These run on folded text, so they need only lower case and plain dashes.
 FEATURED = re.compile(
     r"""
-    (?<![^\s(\[]) (?:feat|ft|featuring) \b \.? \s
+    (?: (?<=[(\[]) (?:feat|ft|featuring) \b \.?     # "(feat Someone)"
+      | (?<!\S) (?<!\d\s) (?:feat\. | ft\. | featuring\s)  # but not "10 ft. tall"
+    )
     [^()\[\]]*?                       # the credit runs up to...
     (?= \s-\s | [()\[\]] | $ )        # ...a dash, a bracket or the end
     """,
@@ -19,35 +21,40 @@ FEATURED = re.compile(
 )
 BRACKETED = re.compile(r"\(([^()\[\]]*)\)|\[([^()\[\]]*)\]")
 
-# These describe a version when the words around them only add detail.
-_DETAIL = r"""(?:\d{2,4} | version | edit | mix | take | recording | recorded
-    | session | sessions | performance | original | studio | home | single
-    | album | live | demo | demos | acoustic)"""
+_VERSION_WORD = r"""(?:live | demos? | acoustic | radio\s(?:edit|mix|version)
+    | re\s?master(?:s|ed|ing)? | re\s?mix(?:es|ed)?)"""
+# Words that only add detail to a version word. Any other word beside one, such
+# as "reprise", may name a different Song.
+_DETAIL = rf"""(?:{_VERSION_WORD} | \d{{2,4}} | \d+(?:st|nd|rd|th)\sanniversary
+    | version | edit | mix | take | recording | recorded | sessions? | performance
+    | original | early | extended | digital | digitally | studio | home | single
+    | album)"""
 VERSION = re.compile(
     rf"""
-    (?:.*\s)? (?:remaster(?:s|ed|ing)? | remix(?:es|ed)?) (?:\s.*)?
-    | (?:{_DETAIL}\s)* (?:live | demos? | acoustic | radio\s(?:edit|mix|version))
-      (?:\s{_DETAIL})*
+    (?:{_DETAIL}\s)* {_VERSION_WORD} (?:\s{_DETAIL})*
     | (?:{_DETAIL}\s)* live\s(?:at|from|in|on)\s.+
+    | .+\sre\s?mix (?:\s{_DETAIL})*      # named after whoever made it
     """,
     re.VERBOSE,
 )
 # "Part 2, Live" names a different Song from "Part 1, Live", so keep it whole.
-PART = re.compile(r"\b(?:parts?|pts?|vol|volumes?)\b")
+SECTION = re.compile(
+    r"\b(?:parts?|pts?|vol|volumes?|sides?|movements?|acts?|chapters?|reprise)\b"
+)
 
 
 def matching_key(title, artist):
     """Return text that is equal for two Songs exactly when they are the same."""
     # Neither part can contain a line break, so the parts cannot run together.
-    return f"{_title(title)}\n{_artist(artist)}"
+    return f"{_title_key(title)}\n{_artist_key(artist)}"
 
 
-def _title(title):
+def _title_key(title):
     folded = FEATURED.sub(" ", _fold(title))
     return _words(_without_versions(folded)) or _as_written(title)
 
 
-def _artist(artist):
+def _artist_key(artist):
     return _words(FEATURED.sub(" ", _fold(artist))) or _as_written(artist)
 
 
@@ -58,7 +65,7 @@ def _as_written(original):
 
 def _is_version(text):
     words = _words(text)
-    return bool(VERSION.fullmatch(words)) and not PART.search(words)
+    return bool(VERSION.fullmatch(words)) and not SECTION.search(words)
 
 
 def _without_versions(title):
@@ -66,19 +73,22 @@ def _without_versions(title):
         lambda match: " " if _is_version(match[1] or match[2] or "") else match[0],
         title,
     )
-    # Try the shortest ending first, so that "Echoes - Part 2 - Live" loses
-    # only its last piece. Start again after each cut, as there may be several.
-    dashes = [match.start() for match in re.finditer(r"\s-\s", title)]
-    for position in reversed(dashes):
-        if _is_version(title[position:]):
-            return _without_versions(title[:position])
-    return title
+    # Check only the last piece after a dash, repeatedly, as there may be several
+    # versions. An earlier one may be followed by the name of a movement.
+    pieces = re.split(r"\s-\s", title)
+    while len(pieces) > 1 and _is_version(pieces[-1]):
+        pieces.pop()
+    return " - ".join(pieces)
 
 
 def _fold(text):
     """Remove differences in case, accents and styles of punctuation."""
     text = re.sub(f"[{APOSTROPHES}]", "", text)
     text = re.sub(f"[{DASHES}]", "-", text)
+    # Emoji carry invisible characters that choose how they are drawn.
+    text = re.sub("[\ufe00-\ufe0f]", "", text)
+    # A sharp or flat makes a different key, unlike other symbols.
+    text = re.sub("♯|(?<=\\b[A-Ga-g])#", " sharp ", text).replace("♭", " flat ")
     text = unicodedata.normalize("NFKD", text).casefold()
 
     folded = []
@@ -95,8 +105,11 @@ def _fold(text):
 
 def _words(folded):
     """Return only the words, separated by single spaces."""
-    # Join initials, so that "R.E.M." matches "REM".
-    text = re.sub(r"(?<=\b\w)\.", "", folded)
+    # Join initials, so that "R.E.M." matches "REM" and "J. S." matches "J.S."
+    letter = r"[^\W\d_]"
+    text = re.sub(
+        rf"(?<=\b{letter})\.(?:\s*(?={letter}\.)|(?={letter}\b))", "", folded
+    )
     # Categories L, M and N are letters, the marks that belong to them, and digits.
     return " ".join(
         "".join(
