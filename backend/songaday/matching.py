@@ -8,19 +8,25 @@ DASHES = "‐‑‒–—―−"
 # Accented Latin letters that Unicode does not split into letter and accent.
 WHOLE_LETTERS = {"ø": "o", "ł": "l", "đ": "d", "ı": "i", "æ": "ae", "œ": "oe"}
 
-# These run on folded text, so they need only lower case and plain dashes.
+# These two run on folded text, so they need only lower case and plain dashes.
 FEATURED = re.compile(
     r"""
-    (?: (?<=[(\[]) (?:feat|ft|featuring) \b \.?     # "(feat Someone)"
-      | (?<!\S) (?:feat\. | ft\. | featuring\s)
-    )
-    [^()\[\]]*?                       # the credit runs up to...
-    (?= \s-\s | [()\[\]] | $ )        # ...a dash, a bracket or the end
+    # A credit in brackets, which may hold more: "(feat. Someone (of Somewhere))"
+    [(\[] (?:feat|ft|featuring) \b
+        (?: [^()\[\]] | [(\[] [^()\[\]]* [)\]] )*
+    (?: [)\]] | $ )
+    |
+    # A credit without brackets, up to a dash, another bracket or the end. It
+    # needs the dot, because "ft" and "feat" are also ordinary words.
+    (?<!\S) (?:feat\. | ft\. | featuring\s)
+        (?: [^()\[\]] | [(\[] of\s [^()\[\]]* [)\]] )*?
+    (?= \s-\s | [()\[\]] (?!of\s) | $ )
     """,
     re.VERBOSE,
 )
 BRACKETED = re.compile(r"\(([^()\[\]]*)\)|\[([^()\[\]]*)\]")
 
+# The rest run on text already reduced to words, so it has no punctuation.
 _VERSION_WORD = r"""(?:live | demos? | acoustic | radio\s(?:edit|mix|version)
     | re\s?master(?:s|ed|ing)? | re\s?mix(?:es|ed)?)"""
 # Words that only add detail to a version word. Any other word beside one, such
@@ -39,7 +45,8 @@ VERSION = re.compile(
 )
 # "Part 2, Live" names a different Song from "Part 1, Live", so keep it whole.
 SECTION = re.compile(
-    r"\b(?:parts?|pts?|vol|volumes?|sides?|movements?|acts?|chapters?|reprise)\b"
+    r"\b(?:parts?|pts?|vol|volumes?|sides?|movements?|acts?|chapters?|books?"
+    r"|variations?|nos?\s\d+|reprise)\b"
 )
 
 
@@ -50,9 +57,7 @@ def matching_key(title, artist):
 
 
 def _title_key(title):
-    # "10 Ft. Tall" is a height, not a credit. Without its dot it is left alone.
-    folded = re.sub(r"(?<=\d\sft)\.", " ", _fold(title))
-    folded = FEATURED.sub(" ", folded)
+    folded = FEATURED.sub(" ", _fold(title))
     return _words(_without_versions(folded)) or _as_written(title)
 
 
@@ -61,7 +66,7 @@ def _artist_key(artist):
 
 
 def _as_written(original):
-    """Compare a name with no words left, such as "???", by its symbols."""
+    """Return the key for a name the rules leave empty, like "???" or "(Live)"."""
     return " ".join(original.lower().split())
 
 

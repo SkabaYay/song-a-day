@@ -72,7 +72,7 @@ Scheduler (daily) -> flask pick-daily -> ListenBrainz (song, genre, listeners)
 - **Commands:** `flask pick-daily`, `flask replace-pick DATE`.
 
 **Data**
-- `songs`: `recording_mbid` (unique), title, artist, album, year, cover release ID, Apple URL, clip URL, explicit flag.
+- `songs`: `recording_mbid` (unique), matching key (unique, from the normalised title and artist, enforces R3), title, artist, album, year, cover release ID, Apple URL, clip URL, explicit flag.
 - `daily_picks`: `date` (unique), `song_id` (unique), genre, popularity label, listener count.
 - Later: `users`, and `ratings` (user + daily pick unique, 1-5 stars).
 

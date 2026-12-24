@@ -120,12 +120,14 @@ def test_versions_of_a_title_are_the_same_song(session, version):
         ("Sgt. Pepper - Remastered 2009", "Sgt. Pepper - Reprise / Remastered 2009"),
         ("Bells (Side One, 2009 Remaster)", "Bells (Side Two, 2009 Remaster)"),
         ("Suite (Movement 1 Remix)", "Suite (Movement 2 Remix)"),
+        ("Goldberg (Variation 1 Remix)", "Goldberg (Variation 2 Remix)"),
+        ("Theme (No. 1 Remix)", "Theme (No. 2 Remix)"),
+        ("Tale (Book 1 Remix)", "Tale (Book 2 Remix)"),
         # Only the last piece after a dash can be a version.
         ("Symphony - Live in Berlin - I. Allegro", "Symphony - Live in Berlin - II. Andante"),
         ("Suite - 2011 Remaster - Allegro", "Suite - 2011 Remaster - Andante"),
         # "Ft" and "feat" are also ordinary words.
         ("Six Ft Under", "Six Ft Deep"),
-        ("10 Ft. Tall", "10 Ft. Down"),
         ("A Feat of Strength", "A Feat of Love"),
         ("Nocturne in E♭ major", "Nocturne in E major"),
         ("Nocturne in C# minor", "Nocturne in C minor"),
@@ -150,8 +152,23 @@ def test_featured_artists_are_ignored_after_a_number(session, word):
     )
 
 
-def test_featured_artists_in_a_title_are_ignored_after_a_number(session):
-    assert_same(session, ("Summer 69", "Artist"), ("Summer 69 feat. Someone", "Artist"))
+@pytest.mark.parametrize("word", ["feat.", "ft.", "featuring"])
+def test_featured_artists_in_a_title_are_ignored_after_a_number(session, word):
+    assert_same(session, ("1999", "Artist"), (f"1999 {word} Someone", "Artist"))
+
+
+@pytest.mark.parametrize(
+    "title",
+    [
+        "Song (feat. SUGA (of BTS))",
+        "Song (feat. SUGA [of BTS])",
+        "Song feat. SUGA (of BTS)",
+        "Song (feat. Jay - Z)",
+        "Song (feat. SUGA (of BTS)) [Live]",
+    ],
+)
+def test_the_whole_featured_credit_is_ignored(session, title):
+    assert_same(session, ("Song", "Artist"), (title, "Artist"))
 
 
 @pytest.mark.parametrize("title", ["Smooth (ft. Rob Thomas)", "Smooth feat. Rob Thomas"])

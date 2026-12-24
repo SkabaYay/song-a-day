@@ -49,7 +49,9 @@ class Song(db.Model):
     clip_url: Mapped[str | None]
     # None means unknown, which is not the same as "not explicit".
     explicit: Mapped[bool | None]
-    # Set below on every save. Never set it yourself.
+    # Set below whenever a Song is saved through the session. Never set it
+    # yourself, and don't use the session's bulk_* methods or the bare table for
+    # Songs: they skip that step, and nothing here stops them.
     matching_key: Mapped[str] = mapped_column(unique=True)
 
 
@@ -62,10 +64,10 @@ def set_matching_key(_mapper, _connection, song):
 
 
 @event.listens_for(Session, "do_orm_execute")
-def refuse_bulk_song_changes(statement):
+def refuse_bulk_song_changes(execution):
     # These skip the step above, which could leave a Song with the wrong key.
-    changes = statement.is_insert or statement.is_update
-    if changes and statement.bind_mapper is Song.__mapper__:
+    changes = execution.is_insert or execution.is_update
+    if changes and execution.bind_mapper is Song.__mapper__:
         raise RuntimeError(
             "Save Songs one at a time, so that each matching key is set."
         )
