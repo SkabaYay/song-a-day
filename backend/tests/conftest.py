@@ -1,9 +1,12 @@
 import os
 import re
+from contextlib import contextmanager
 
 import flask_migrate
 import pytest
-from sqlalchemy import text
+from sqlalchemy import event, text
+from sqlalchemy.engine import Engine
+from sqlalchemy.pool import NullPool
 
 from songaday import create_app, db
 from songaday.settings import SettingsError, database_url, read_settings
@@ -35,11 +38,35 @@ def pytest_configure():
     os.environ["DATABASE_URL"] = url.render_as_string(hide_password=False)
 
 
+connections_allowed = False
+
+
+@contextmanager
+def allow_connections():
+    global connections_allowed
+    connections_allowed = True
+    try:
+        yield
+    finally:
+        connections_allowed = False
+
+
+@event.listens_for(Engine, "do_connect")
+def refuse_other_connections(*_):
+    """Stop tests saving anything that would not be rolled back."""
+    if not connections_allowed:
+        raise RuntimeError(
+            "This connection would not be rolled back after the test. "
+            "Use the session fixture instead, and don't create another app."
+        )
+
+
 @pytest.fixture(scope="session")
 def migrated_app():
     """The application, with its test database emptied and migrated afresh."""
-    app = create_app()
-    with app.app_context():
+    # A pooled connection could be reused without passing the check above.
+    app = create_app({"SQLALCHEMY_ENGINE_OPTIONS": {"poolclass": NullPool}})
+    with app.app_context(), allow_connections():
         with db.engine.begin() as connection:
             # Ask Postgres itself before destroying anything.
             name = connection.scalar(text("SELECT current_database()"))
@@ -55,7 +82,9 @@ def session(migrated_app):
     """The application's session. Even its commits are undone after the test."""
     with migrated_app.app_context():
         engine = db.engine
-        with engine.connect() as connection:
+        with allow_connections():
+            connection = engine.connect()
+        with connection:
             transaction = connection.begin()
             # Run everything on this connection, with each commit or rollback
             # confined to a savepoint inside the transaction.

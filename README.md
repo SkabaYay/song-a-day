@@ -40,4 +40,4 @@ The app has no pages yet, so every address returns "Not Found".
 
 Run `db upgrade` again whenever a new migration is added. It updates the database in `DATABASE_URL`.
 
-The tests use only the database in `TEST_DATABASE_URL`, which they empty and rebuild on every run. They refuse to start if it is missing or if the database's name doesn't end in `_test`.
+The tests use only the database in `TEST_DATABASE_URL`, which they empty and rebuild with the same migrations on every run. They refuse to start if it is missing or if the database's name doesn't end in `_test`.

@@ -1,4 +1,5 @@
 import pytest
+from sqlalchemy import text
 
 from songaday import create_app, db
 
@@ -53,3 +54,9 @@ def test_default_database_is_the_test_database():
     # The guard in conftest.py arranges this, so a test that forgets to pass
     # settings cannot reach the development database.
     assert engine_of(create_app()).url.database.endswith("_test")
+
+
+def test_a_second_app_cannot_save_outside_the_rolled_back_session(session):
+    with create_app().app_context():
+        with pytest.raises(RuntimeError, match="Use the session fixture"):
+            db.session.execute(text("SELECT 1"))
