@@ -3,7 +3,8 @@
 Creates the local Song a Day databases and writes their URLs to .env.
 
 .DESCRIPTION
-Safe to run again: it never deletes data or changes other databases.
+Safe to run again: it never deletes a database or changes any other one,
+and it asks before replacing an existing .env.
 #>
 param(
     [string]$PgBin = 'C:\Program Files\PostgreSQL\18\bin',
@@ -37,7 +38,7 @@ function Invoke-Sql($Sql, $User, $Password, $Database, $HostName = 'localhost', 
 }
 
 function Invoke-AdminSql($Sql) {
-    Invoke-Sql $Sql 'postgres' $adminPassword 'postgres'
+    Invoke-Sql $Sql -User 'postgres' -Password $adminPassword -Database 'postgres'
 }
 
 # Letters and digits only, so the password needs no escaping in SQL or a URL.
@@ -45,11 +46,12 @@ function New-Password {
     $alphabet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789'
     $random = [Security.Cryptography.RandomNumberGenerator]::Create()
     $byte = New-Object byte[] 1
+    # Bytes past the last full run of the alphabet would favour some characters.
+    $limit = 256 - (256 % $alphabet.Length)
     $password = ''
     while ($password.Length -lt 32) {
         $random.GetBytes($byte)
-        # Skip values that would make some characters likelier than others.
-        if ($byte[0] -lt 248) { $password += $alphabet[$byte[0] % 62] }
+        if ($byte[0] -lt $limit) { $password += $alphabet[$byte[0] % $alphabet.Length] }
     }
     $password
 }
@@ -63,7 +65,7 @@ function Test-EnvUrl($Name) {
     $database = $url.AbsolutePath.TrimStart('/')
     $urlPort = if ($url.Port -gt 0) { $url.Port } else { 5432 }
 
-    Invoke-Sql 'SELECT 1;' $user $password $database $url.Host $urlPort | Out-Null
+    Invoke-Sql 'SELECT 1;' -User $user -Password $password -Database $database -HostName $url.Host -HostPort $urlPort | Out-Null
     Write-Host "$Name connects to '$database'."
 }
 

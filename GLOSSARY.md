@@ -25,7 +25,7 @@ One of "Popular", "Moderate" or "Niche", determined by the **Listener Count**.
 _Avoid_: Popularity score, tier
 
 **Listener Count**:
-The number of ListenBrainz users known to have listened to a **Daily Pick**'s song. It is not a worldwide figure.
+The number of ListenBrainz users known to have listened to a **Daily Pick**'s **Song**. It is not a worldwide figure.
 _Avoid_: Plays, listens, streams
 
 **Visitor**:
