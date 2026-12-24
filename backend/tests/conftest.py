@@ -1,8 +1,11 @@
 import os
 import re
 
+import flask_migrate
 import pytest
+from sqlalchemy import text
 
+from songaday import create_app, db
 from songaday.settings import SettingsError, database_url, read_settings
 
 # Postgres cuts names off at 63 characters, which could drop the suffix.
@@ -30,3 +33,37 @@ def pytest_configure():
 
     # An app created without settings would otherwise use the real database.
     os.environ["DATABASE_URL"] = url.render_as_string(hide_password=False)
+
+
+@pytest.fixture(scope="session")
+def migrated_app():
+    """The application, with its test database emptied and migrated afresh."""
+    app = create_app()
+    with app.app_context():
+        with db.engine.begin() as connection:
+            # Ask Postgres itself before destroying anything.
+            name = connection.scalar(text("SELECT current_database()"))
+            assert SAFE_NAME.fullmatch(name), f"Refusing to empty {name!r}"
+            connection.execute(text("DROP SCHEMA public CASCADE"))
+            connection.execute(text("CREATE SCHEMA public"))
+        flask_migrate.upgrade()
+    return app
+
+
+@pytest.fixture
+def session(migrated_app):
+    """The application's session. Even its commits are undone after the test."""
+    with migrated_app.app_context():
+        engine = db.engine
+        with engine.connect() as connection:
+            transaction = connection.begin()
+            # Run everything on this connection, with each commit or rollback
+            # confined to a savepoint inside the transaction.
+            db.engines[None] = connection
+            db.session.configure(join_transaction_mode="create_savepoint")
+            try:
+                yield db.session
+            finally:
+                db.session.remove()
+                db.engines[None] = engine
+                transaction.rollback()

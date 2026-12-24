@@ -1,9 +1,15 @@
-from flask import Flask
-from flask_sqlalchemy import SQLAlchemy
+from pathlib import Path
 
+from flask import Flask
+from flask_migrate import Migrate
+
+from songaday.models import db
 from songaday.settings import database_url, read_settings
 
-db = SQLAlchemy()
+MIGRATIONS = Path(__file__).resolve().parents[1] / "migrations"
+
+migrate = Migrate(directory=str(MIGRATIONS))
+
 
 def create_app(overrides=None):
     """Create the application. `overrides` win over .env and the environment."""
@@ -14,4 +20,5 @@ def create_app(overrides=None):
         {**read_settings(), **overrides}, "DATABASE_URL"
     )
     db.init_app(app)
+    migrate.init_app(app, db)
     return app

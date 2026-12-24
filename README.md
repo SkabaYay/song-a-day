@@ -31,10 +31,13 @@ py -3.12 -m venv .venv
 Then, still in `backend`:
 
 ```powershell
-.venv\Scripts\python -m pytest                       # run the tests
-.venv\Scripts\python -m flask --app songaday run     # start the app
+.venv\Scripts\python -m flask --app songaday db upgrade  # create or update the tables
+.venv\Scripts\python -m pytest                          # run the tests
+.venv\Scripts\python -m flask --app songaday run        # start the app
 ```
 
 The app has no pages yet, so every address returns "Not Found".
 
-The tests use only the database in `TEST_DATABASE_URL`. They refuse to start if it is missing or if the database's name doesn't end in `_test`.
+Run `db upgrade` again whenever a new migration is added. It updates the database in `DATABASE_URL`.
+
+The tests use only the database in `TEST_DATABASE_URL`, which they empty and rebuild on every run. They refuse to start if it is missing or if the database's name doesn't end in `_test`.
