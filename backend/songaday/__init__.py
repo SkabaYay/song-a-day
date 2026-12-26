@@ -4,7 +4,7 @@ from flask import Flask
 from flask_migrate import Migrate
 
 from songaday.models import db
-from songaday.settings import database_url, optional, read_settings
+from songaday.settings import database_url, optional_setting, read_settings
 
 MIGRATIONS = Path(__file__).resolve().parents[1] / "migrations"
 
@@ -18,7 +18,9 @@ def create_app(overrides=None):
     app.config.update(overrides)
     settings = {**read_settings(), **overrides}
     app.config["SQLALCHEMY_DATABASE_URI"] = database_url(settings, "DATABASE_URL")
-    app.config["LISTENBRAINZ_TOKEN"] = optional(settings, "LISTENBRAINZ_TOKEN")
+    app.config["LISTENBRAINZ_TOKEN"] = optional_setting(
+        settings, "LISTENBRAINZ_TOKEN"
+    )
     db.init_app(app)
     migrate.init_app(app, db)
     return app

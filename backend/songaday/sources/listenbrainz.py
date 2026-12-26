@@ -16,17 +16,25 @@ LONGEST_WAIT_SECONDS = 60
 ATTEMPTS = 3
 
 
+class _BriefProblem(Exception):
+    """A problem worth retrying, after `wait` seconds if that is known."""
+
+    def __init__(self, message, wait=None):
+        super().__init__(message)
+        self.wait = wait
+
+
 class ListenBrainzClient:
+    """Finds Candidates. Share one client, as each spaces only its own calls."""
+
     def __init__(self, token=None):
+        # The error for an unusable header would quote the token.
+        if token and not (token.isascii() and token.isprintable()):
+            raise MusicSourceError(
+                "The ListenBrainz token contains characters that can't be sent."
+            )
+        self._token = token
         self._next_call_at = 0
-        self._headers = {"User-Agent": USER_AGENT}
-        if token:
-            # The error for an unusable header would quote the token.
-            if not (token.isascii() and token.isprintable()):
-                raise MusicSourceError(
-                    "The ListenBrainz token contains characters that can't be sent."
-                )
-            self._headers["Authorization"] = f"Token {token}"
 
     def find_candidates(self, genre, pop_begin, pop_end):
         """Return every Candidate found for a Genre, in no particular order.
@@ -55,10 +63,9 @@ class ListenBrainzClient:
         counts = self._request(
             "POST",
             "/popularity/recording",
-            _read_listener_counts,
+            lambda rows: _read_listener_counts(rows, mbids),
             json={"recording_mbids": mbids},
         )
-        counts = {mbid: counts[mbid] for mbid in mbids if mbid in counts}
         if not counts:
             return []
         return self._request(
@@ -74,40 +81,55 @@ class ListenBrainzClient:
         problem = None
         for attempt in range(1, ATTEMPTS + 1):
             self._wait_for_turn(name, problem)
-            retry_wait = attempt  # 1 second, then 2
             try:
-                reply = requests.request(
-                    method,
-                    API + path,
-                    headers=self._headers,
-                    timeout=TIMEOUT_SECONDS,
-                    **kwargs,
-                )
-            except requests.Timeout:
-                problem = f"no reply within {TIMEOUT_SECONDS} seconds"
-            except requests.RequestException as error:
-                problem = f"{type(error).__name__}: {error}"
-            else:
-                self._hold(SECONDS_BETWEEN_CALLS)
-                reset_in = _reset_in(reply)
-                if reset_in and reply.headers.get("X-RateLimit-Remaining") == "0":
-                    self._hold(reset_in)
-
-                if reply.status_code < 400:
-                    try:
-                        return read(reply.json())
-                    except (AttributeError, KeyError, TypeError, ValueError):
-                        problem = "the reply had an unexpected format"
-                else:
-                    problem = f"HTTP {reply.status_code}"
-                    if reply.status_code < 500 and reply.status_code != 429:
-                        raise MusicSourceError(f"{name} failed: {problem}.")
-                    if reply.status_code == 429 and reset_in is not None:
-                        retry_wait = reset_in
-            self._hold(retry_wait)
+                return self._attempt(name, method, path, read, **kwargs)
+            except _BriefProblem as error:
+                problem = str(error)
+                # Wait 1 second and then 2, unless told how long.
+                self._hold(attempt if error.wait is None else error.wait)
         raise MusicSourceError(
             f"{name} failed {ATTEMPTS} times. Last problem: {problem}."
         )
+
+    def _attempt(self, name, method, path, read, **kwargs):
+        try:
+            reply = requests.request(
+                method,
+                API + path,
+                headers={"User-Agent": USER_AGENT},
+                auth=self._authorize,
+                timeout=TIMEOUT_SECONDS,
+                # Following a redirect would make another call without waiting.
+                allow_redirects=False,
+                **kwargs,
+            )
+        except requests.Timeout:
+            raise _BriefProblem(f"no reply within {TIMEOUT_SECONDS} seconds") from None
+        except requests.RequestException as error:
+            raise _BriefProblem(f"{type(error).__name__}: {error}") from None
+
+        self._hold(SECONDS_BETWEEN_CALLS)
+        reset_in = _reset_in(reply)
+        if reset_in is not None and reply.headers.get("X-RateLimit-Remaining") == "0":
+            self._hold(reset_in)
+
+        status = reply.status_code
+        if status == 429:
+            raise _BriefProblem("HTTP 429", wait=reset_in)
+        if status >= 500:
+            raise _BriefProblem(f"HTTP {status}")
+        if status >= 300:
+            raise MusicSourceError(f"{name} failed: HTTP {status}.")
+        try:
+            return read(reply.json())
+        except (AttributeError, KeyError, TypeError, ValueError):
+            raise _BriefProblem("the reply had an unexpected format") from None
+
+    def _authorize(self, request):
+        """Add the token, if any. Having this also makes requests ignore .netrc."""
+        if self._token:
+            request.headers["Authorization"] = f"Token {self._token}"
+        return request
 
     def _hold(self, seconds):
         """Make no call for this long, or longer if already told to."""
@@ -128,7 +150,8 @@ class ListenBrainzClient:
 def _reset_in(reply):
     """Return the seconds until the rate limit resets, or None if not given."""
     try:
-        return int(reply.headers["X-RateLimit-Reset-In"])
+        # A day is already refused, and a huge number would break the arithmetic.
+        return min(int(reply.headers["X-RateLimit-Reset-In"]), 24 * 60 * 60)
     except (KeyError, ValueError):
         return None
 
@@ -136,6 +159,8 @@ def _reset_in(reply):
 def _read_matches(matches):
     """Return the MBID of each recording that itself has the tag, once."""
     _expect(isinstance(matches, list))
+    sources = {match["source"] for match in matches}
+    _expect(not matches or sources & {"recording", "artist", "release-group"})
     # Other matches mean only that the artist or album has the tag.
     mbids = [
         match["recording_mbid"] for match in matches if match["source"] == "recording"
@@ -143,22 +168,25 @@ def _read_matches(matches):
     return list(dict.fromkeys(mbids))
 
 
-def _read_listener_counts(rows):
-    """Return the known Listener Counts by MBID."""
+def _read_listener_counts(rows, mbids):
+    """Return the known Listener Counts by MBID, in the order asked for."""
     _expect(isinstance(rows, list))
-    return {
-        row["recording_mbid"]: row["total_user_count"]
-        for row in rows
-        if row["total_user_count"] is not None
-    }
+    counts = {row["recording_mbid"]: row["total_user_count"] for row in rows}
+    # A recording nobody is known to have played still has a row, with a null.
+    _expect(any(mbid in counts for mbid in mbids))
+    return {mbid: counts[mbid] for mbid in mbids if counts.get(mbid) is not None}
 
 
 def _read_candidates(metadata, counts):
     """Return a Candidate for each recording with a title and artist."""
     _expect(isinstance(metadata, dict))
+    if not metadata:
+        return []
     known = [mbid for mbid in counts if mbid in metadata]
-    # An error message is also a dict, but has none of the recordings.
-    _expect(known or not metadata)
+    # One recording may lack a name, but if all do then the format has changed.
+    # This also catches an error message, which has none of the recordings.
+    for part in ("recording", "artist"):
+        _expect(any("name" in (metadata[mbid].get(part) or {}) for mbid in known))
     candidates = [_candidate(mbid, counts[mbid], metadata[mbid]) for mbid in known]
     return [candidate for candidate in candidates if candidate]
 

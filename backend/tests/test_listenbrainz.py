@@ -18,6 +18,7 @@ METADATA = "https://api.listenbrainz.org/1/metadata/recording/"
 PETITS_MACHINS = "004f4875-ef73-4587-ac06-2317ca868a69"
 ECHOES_OF_SPAIN = "a0363b0d-f3e0-433e-bfdc-e308f62ca9e3"
 CAMEL = "06404222-bfcb-48a1-8728-1dcd4458533b"
+NO_METADATA = "ccee4502-83b6-4243-ad3b-7c964e5b2b92"
 
 
 class Replies:
@@ -192,13 +193,12 @@ def test_listener_counts_and_metadata_are_each_fetched_as_one_batch(
     find()
 
     assert urls(http) == [TAGS, POPULARITY, METADATA]
-    no_metadata = "ccee4502-83b6-4243-ad3b-7c964e5b2b92"
     assert body(http.calls[1]) == {
-        "recording_mbids": [PETITS_MACHINS, no_metadata, ECHOES_OF_SPAIN, CAMEL]
+        "recording_mbids": [PETITS_MACHINS, NO_METADATA, ECHOES_OF_SPAIN, CAMEL]
     }
     # Nothing more is asked about a recording already dropped.
     assert body(http.calls[2]) == {
-        "recording_mbids": [PETITS_MACHINS, no_metadata, ECHOES_OF_SPAIN],
+        "recording_mbids": [PETITS_MACHINS, NO_METADATA, ECHOES_OF_SPAIN],
         "inc": "artist release",
     }
 
@@ -431,13 +431,18 @@ ERROR_REPLY = {"code": 500, "error": "Something went wrong"}
         ("tags", ["text"]),
         ("tags", [{"mbid": CAMEL, "source": "recording"}]),
         ("tags", [{"recording_mbid": CAMEL}]),
+        ("tags", [{"recording_mbid": CAMEL, "source": "track"}]),
         ("popularity", {}),
+        ("popularity", []),
+        ("popularity", [{"recording_mbid": "another", "total_user_count": 5}]),
         ("popularity", ERROR_REPLY),
         ("popularity", [{"recording_mbid": CAMEL}]),
         ("metadata", []),
         ("metadata", None),
         ("metadata", ERROR_REPLY),
         ("metadata", {"payload": {CAMEL: {}}}),
+        ("metadata", {CAMEL: {}}),
+        ("metadata", {CAMEL: {"recording": {"title": "Camel"}, "artist": {}}}),
         ("metadata", {CAMEL: "text"}),
         ("metadata", {CAMEL: {"recording": "text"}}),
     ],
@@ -466,3 +471,36 @@ def test_the_token_never_appears_in_an_error_or_log(find, http, problem, caplog)
 
     shown = "".join(traceback.format_exception(error.value))
     assert token not in shown + caplog.text
+
+
+@pytest.mark.parametrize("token", [None, "secret-token"])
+def test_a_netrc_file_does_not_change_the_authorization(
+    find, http, monkeypatch, tmp_path, token
+):
+    netrc = tmp_path / "netrc"
+    netrc.write_text("default login someone password hidden")
+    monkeypatch.setenv("NETRC", str(netrc))
+
+    find(token=token)
+
+    expected = f"Token {token}" if token else None
+    assert [call.request.headers.get("Authorization") for call in http.calls] == [
+        expected
+    ] * 3
+
+
+def test_a_redirect_is_reported_and_not_followed(find, http):
+    # Following it would make a second call without waiting.
+    http.get(TAGS, status=302, headers={"Location": POPULARITY})
+
+    with pytest.raises(MusicSourceError, match="GET /lb-radio/tags.*HTTP 302"):
+        find()
+
+    assert urls(http) == [TAGS]
+
+
+def test_an_absurd_reset_time_is_refused(find, http):
+    http.get(TAGS, status=429, headers=limit(0, "9" * 400))
+
+    with pytest.raises(MusicSourceError, match="GET /lb-radio/tags"):
+        find()
