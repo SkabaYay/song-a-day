@@ -1,10 +1,12 @@
 # Everything needed to work on the backend, including running the tests.
 -r requirements.txt
 pytest==9.2.0
+responses==0.26.3
 
-# Installed by pytest.
+# Installed by the packages above.
 colorama==0.4.6
 iniconfig==2.3.1
 packaging==26.4
 pluggy==1.7.0
 Pygments==2.21.1
+PyYAML==6.0.5

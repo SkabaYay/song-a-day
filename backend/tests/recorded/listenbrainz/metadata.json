@@ -1,0 +1,59 @@
+{
+  "004f4875-ef73-4587-ac06-2317ca868a69": {
+    "artist": {
+      "artist_credit_id": 1954,
+      "name": "Miles Davis"
+    },
+    "recording": {
+      "first_release_date": "1969-01-29",
+      "length": 487333,
+      "name": "Petits Machins (Little Stuff)"
+    },
+    "release": {
+      "album_artist_name": "Miles Davis",
+      "caa_id": 4940799894,
+      "caa_release_mbid": "6b29fce8-b7b7-43cb-9300-ec6b90abd695",
+      "mbid": "20ea7058-ab9a-4e05-9330-4871f51ca135",
+      "name": "Filles de Kilimanjaro",
+      "release_group_mbid": "82fd3ab5-0fc9-3a36-8832-65afaf05c2fe",
+      "year": 1990
+    }
+  },
+  "06404222-bfcb-48a1-8728-1dcd4458533b": {
+    "artist": {
+      "artist_credit_id": 876711,
+      "name": "BADBADNOTGOOD"
+    },
+    "recording": {
+      "first_release_date": "2011-09-17",
+      "length": 184000,
+      "name": "Camel"
+    },
+    "release": {
+      "album_artist_name": "BADBADNOTGOOD",
+      "caa_id": 4801207996,
+      "caa_release_mbid": "f35fafbd-e4c4-4c87-ba54-ebc9b84c46f0",
+      "mbid": "f35fafbd-e4c4-4c87-ba54-ebc9b84c46f0",
+      "name": "BBNG",
+      "release_group_mbid": "8c521a38-9ad5-4199-987b-bc78e80b92a1",
+      "year": 2011
+    }
+  },
+  "a0363b0d-f3e0-433e-bfdc-e308f62ca9e3": {
+    "artist": {
+      "artist_credit_id": 3332,
+      "name": "Django Reinhardt"
+    },
+    "recording": {
+      "length": 187853,
+      "name": "Echoes of Spain"
+    },
+    "release": {
+      "album_artist_name": "Django Reinhardt",
+      "mbid": "8759d009-73b8-43eb-9b1d-90af3a3ed2e9",
+      "name": "Naguine / Echoes of Spain",
+      "release_group_mbid": "2bf6dcca-63d1-4666-a143-bcfd7da5303d",
+      "year": 1939
+    }
+  }
+}
