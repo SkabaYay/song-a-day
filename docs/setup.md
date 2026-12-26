@@ -12,6 +12,8 @@ powershell -ExecutionPolicy Bypass -File scripts\setup-db.ps1
 
 The script asks for the `postgres` password, which it never displays or saves. It creates a limited `songaday` login that owns two databases, `songaday` and `songaday_test`, and writes their URLs to `.env`. Git ignores that file; `.env.example` shows what it contains.
 
+`.env` can also hold an optional ListenBrainz token, which `.env.example` explains.
+
 It is safe to run again. If `.env` already exists, the script asks before replacing it. Replacing it also gives the `songaday` login a new password; keeping it leaves the password alone.
 
 If PostgreSQL is installed elsewhere or uses another port, add `-PgBin "D:\path\to\bin"` or `-Port 5433`.

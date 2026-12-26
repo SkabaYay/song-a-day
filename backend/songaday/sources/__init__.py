@@ -3,6 +3,10 @@
 from dataclasses import dataclass
 
 
+class MusicSourceError(RuntimeError):
+    """A music source could not be used. The message says why."""
+
+
 @dataclass(frozen=True)
 class Candidate:
     """A title that could be chosen for a Daily Pick. None means unknown."""

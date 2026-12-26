@@ -1,9 +1,13 @@
 import json
+import logging
+import traceback
 from pathlib import Path
 
 import pytest
+import requests
 
-from songaday.sources import Candidate
+from songaday.sources import Candidate, MusicSourceError
+from songaday.sources import listenbrainz
 from songaday.sources.listenbrainz import ListenBrainzClient
 
 RECORDED = Path(__file__).parent / "recorded" / "listenbrainz"
@@ -29,6 +33,28 @@ class Replies:
         return json.loads((RECORDED / f"{name}.json").read_text(encoding="utf-8"))
 
 
+class FakeClock:
+    """Stands in for the time module, noting each wait instead of waiting."""
+
+    def __init__(self):
+        self.now = 1000.0
+        self.waits = []
+
+    def monotonic(self):
+        return self.now
+
+    def sleep(self, seconds):
+        self.waits.append(seconds)
+        self.now += seconds
+
+
+@pytest.fixture(autouse=True)
+def clock(monkeypatch):
+    clock = FakeClock()
+    monkeypatch.setattr(listenbrainz, "time", clock)
+    return clock
+
+
 @pytest.fixture
 def replies():
     return Replies()
@@ -38,11 +64,12 @@ def replies():
 def find(http, replies):
     """Find Candidates, with ListenBrainz giving the test's replies."""
 
-    def find(genre="jazz", pop_begin=10, pop_end=50):
+    def find(genre="jazz", pop_begin=10, pop_end=50, token=None):
         http.get(TAGS, json=replies.tags)
         http.post(POPULARITY, json=replies.popularity)
         http.post(METADATA, json=replies.metadata)
-        return ListenBrainzClient().find_candidates(genre, pop_begin, pop_end)
+        client = ListenBrainzClient(token)
+        return client.find_candidates(genre, pop_begin, pop_end)
 
     return find
 
@@ -208,3 +235,234 @@ def test_every_request_names_the_site_and_times_out_after_30_seconds(find, http)
             "SongADay/0.1 ( https://github.com/SkabaYay/song-a-day )"
         )
         assert call.request.req_kwargs["timeout"] == 30
+
+
+def test_a_token_is_sent_with_every_request(find, http):
+    find(token="secret-token")
+
+    assert [call.request.headers["Authorization"] for call in http.calls] == [
+        "Token secret-token"
+    ] * 3
+
+
+def test_no_authorization_is_sent_without_a_token(find, http):
+    find()
+
+    assert len(http.calls) == 3
+    assert not any("Authorization" in call.request.headers for call in http.calls)
+
+
+@pytest.mark.parametrize("token", ["secret\ntoken", "secret-t\u00f6ken"])
+def test_a_token_that_cannot_be_sent_is_refused_without_showing_it(token):
+    # Otherwise the error about the header would quote it.
+    with pytest.raises(MusicSourceError, match="token") as error:
+        ListenBrainzClient(token)
+
+    assert "secret" not in str(error.value)
+
+
+def limit(remaining, reset_in):
+    return {
+        "X-RateLimit-Remaining": str(remaining),
+        "X-RateLimit-Reset-In": str(reset_in),
+    }
+
+
+def test_calls_are_at_least_a_second_apart(find, clock):
+    find()
+
+    assert clock.waits == [1, 1]
+
+
+def test_spacing_also_applies_between_searches(http, clock):
+    http.get(TAGS, json=[])
+    client = ListenBrainzClient()
+
+    client.find_candidates("jazz", 0, 10)
+    clock.now += 0.25
+    client.find_candidates("soul", 0, 10)
+    clock.now += 5
+    client.find_candidates("funk", 0, 10)
+
+    assert clock.waits == [0.75]
+
+
+@pytest.mark.parametrize(
+    "remaining, reset_in, wait", [(0, 8, 8), (0, 60, 60), (0, 0, 1), (1, 8, 1)]
+)
+def test_waits_for_the_limit_to_reset_when_no_calls_remain(
+    find, http, replies, clock, remaining, reset_in, wait
+):
+    http.get(TAGS, json=replies.tags, headers=limit(remaining, reset_in))
+
+    assert len(find()) == 3
+    assert clock.waits == [wait, 1]
+
+
+@pytest.mark.parametrize("reset_in", [None, "soon"])
+def test_an_unreadable_reset_time_is_ignored(find, http, replies, clock, reset_in):
+    headers = limit(0, reset_in)
+    if reset_in is None:
+        del headers["X-RateLimit-Reset-In"]
+    http.get(TAGS, json=replies.tags, headers=headers)
+
+    assert len(find()) == 3
+    assert clock.waits == [1, 1]
+
+
+def test_a_wait_of_over_a_minute_is_refused(find, http, replies, clock):
+    http.get(TAGS, json=replies.tags, headers=limit(0, 61))
+
+    with pytest.raises(MusicSourceError, match="61 seconds"):
+        find()
+
+    assert clock.waits == []
+    assert urls(http) == [TAGS]
+
+
+def test_a_long_wait_does_not_spoil_a_search_that_needs_no_more_calls(
+    find, http, replies, clock
+):
+    http.get(TAGS, json=replies.tags)
+    http.post(POPULARITY, json=replies.popularity)
+    http.post(METADATA, json=replies.metadata, headers=limit(0, 3600))
+
+    assert len(find()) == 3
+
+
+BRIEF_PROBLEMS = {
+    "timeout": {"body": requests.Timeout("too slow")},
+    "connection error": {"body": requests.ConnectionError("no route")},
+    "reply cut short": {"body": requests.exceptions.ChunkedEncodingError("cut")},
+    "429": {"status": 429},
+    "500": {"status": 500},
+    "503": {"status": 503},
+    "not JSON": {"body": "<html>Sorry</html>"},
+}
+
+
+@pytest.fixture(params=BRIEF_PROBLEMS.values(), ids=BRIEF_PROBLEMS.keys())
+def problem(request):
+    return request.param
+
+
+def test_a_brief_problem_is_retried_after_1_and_then_2_seconds(
+    find, http, clock, problem
+):
+    http.get(TAGS, **problem)
+    http.get(TAGS, **problem)
+
+    assert len(find()) == 3
+    assert clock.waits == [1, 2, 1, 1]
+
+
+def test_a_lasting_problem_is_reported_after_3_attempts(find, http, clock, problem):
+    for _ in range(3):
+        http.get(TAGS, **problem)
+
+    with pytest.raises(MusicSourceError, match="GET /lb-radio/tags"):
+        find()
+
+    assert urls(http) == [TAGS] * 3
+    assert clock.waits == [1, 2]
+
+
+@pytest.mark.parametrize(
+    "method, url, path",
+    [
+        ("GET", TAGS, "/lb-radio/tags"),
+        ("POST", POPULARITY, "/popularity/recording"),
+        ("POST", METADATA, "/metadata/recording/"),
+    ],
+)
+def test_the_error_says_which_request_failed_and_why(find, http, method, url, path):
+    for _ in range(3):
+        http.add(method, url, status=503)
+
+    with pytest.raises(MusicSourceError, match=f"{method} {path}.*HTTP 503"):
+        find()
+
+
+@pytest.mark.parametrize("status", [400, 401, 404])
+def test_other_client_errors_are_not_retried(find, http, clock, status):
+    http.get(TAGS, status=status)
+
+    with pytest.raises(MusicSourceError, match=f"GET /lb-radio/tags.*HTTP {status}"):
+        find()
+
+    assert urls(http) == [TAGS]
+    assert clock.waits == []
+
+
+def test_after_a_429_the_reset_time_replaces_the_usual_wait(find, http, clock):
+    http.get(TAGS, status=429, headers={"X-RateLimit-Reset-In": "7"})
+    http.get(TAGS, status=429, headers={"X-RateLimit-Reset-In": "1"})
+
+    assert len(find()) == 3
+    assert clock.waits == [7, 1, 1, 1]
+
+
+def test_a_429_asking_for_over_a_minute_is_not_retried(find, http, clock):
+    http.get(TAGS, status=429, headers={"X-RateLimit-Reset-In": "3600"})
+
+    with pytest.raises(MusicSourceError, match="GET /lb-radio/tags.*3600 seconds"):
+        find()
+
+    assert urls(http) == [TAGS]
+    assert clock.waits == []
+
+
+def test_a_retry_also_waits_for_the_limit_to_reset(find, http, clock):
+    http.get(TAGS, status=503, headers=limit(0, 9))
+
+    assert len(find()) == 3
+    assert clock.waits == [9, 1, 1]
+
+
+ERROR_REPLY = {"code": 500, "error": "Something went wrong"}
+
+
+@pytest.mark.parametrize(
+    "part, reply",
+    [
+        ("tags", {}),
+        ("tags", None),
+        ("tags", ERROR_REPLY),
+        ("tags", ["text"]),
+        ("tags", [{"mbid": CAMEL, "source": "recording"}]),
+        ("tags", [{"recording_mbid": CAMEL}]),
+        ("popularity", {}),
+        ("popularity", ERROR_REPLY),
+        ("popularity", [{"recording_mbid": CAMEL}]),
+        ("metadata", []),
+        ("metadata", None),
+        ("metadata", ERROR_REPLY),
+        ("metadata", {"payload": {CAMEL: {}}}),
+        ("metadata", {CAMEL: "text"}),
+        ("metadata", {CAMEL: {"recording": "text"}}),
+    ],
+)
+def test_a_wrongly_shaped_reply_is_an_error_and_not_an_empty_list(
+    find, http, replies, part, reply
+):
+    setattr(replies, part, reply)
+    url = {"tags": TAGS, "popularity": POPULARITY, "metadata": METADATA}[part]
+
+    with pytest.raises(MusicSourceError, match="unexpected format"):
+        find()
+
+    assert urls(http).count(url) == 3
+
+
+def test_the_token_never_appears_in_an_error_or_log(find, http, problem, caplog):
+    caplog.set_level(logging.DEBUG)
+    # Named here because a traceback quotes the line that makes the call.
+    token = "secret-token"
+    for _ in range(3):
+        http.get(TAGS, **problem)
+
+    with pytest.raises(MusicSourceError) as error:
+        find(token=token)
+
+    shown = "".join(traceback.format_exception(error.value))
+    assert token not in shown + caplog.text

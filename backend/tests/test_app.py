@@ -60,3 +60,24 @@ def test_a_second_app_cannot_save_outside_the_rolled_back_session(session):
     with create_app().app_context():
         with pytest.raises(RuntimeError, match="Use the session fixture"):
             db.session.execute(text("SELECT 1"))
+
+
+def test_listenbrainz_token_is_read_from_the_environment(monkeypatch):
+    monkeypatch.setenv("LISTENBRAINZ_TOKEN", " from-environment ")
+
+    assert create_app().config["LISTENBRAINZ_TOKEN"] == "from-environment"
+
+
+@pytest.mark.parametrize("blank", ["", "  ", None])
+def test_blank_listenbrainz_token_counts_as_not_set(blank):
+    app = create_app({"LISTENBRAINZ_TOKEN": blank})
+
+    assert app.config["LISTENBRAINZ_TOKEN"] is None
+
+
+def test_listenbrainz_token_is_optional(monkeypatch):
+    monkeypatch.setattr("songaday.read_settings", dict)
+
+    app = create_app({"DATABASE_URL": "postgresql://u:p@localhost/songs"})
+
+    assert app.config["LISTENBRAINZ_TOKEN"] is None
