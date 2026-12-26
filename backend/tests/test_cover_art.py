@@ -23,5 +23,5 @@ def test_any_other_size_is_refused(size):
         cover_url(ILL_COMMUNICATION, size=size)
 
 
-def test_song_without_a_cover_release_has_no_cover():
+def test_unknown_release_has_no_cover():
     assert cover_url(None) is None
