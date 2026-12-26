@@ -115,9 +115,11 @@ def test_a_recording_with_a_null_listener_count_is_dropped(find, replies):
 
 
 @pytest.mark.parametrize("part", ["recording", "artist"])
-@pytest.mark.parametrize("name", [{}, {"name": None}, {"name": ""}, {"name": " "}])
-def test_a_recording_without_a_title_or_artist_is_dropped(find, replies, part, name):
-    replies.metadata[CAMEL][part] = name
+@pytest.mark.parametrize("details", [{}, {"name": None}, {"name": ""}, {"name": " "}])
+def test_a_recording_without_a_title_or_artist_is_dropped(
+    find, replies, part, details
+):
+    replies.metadata[CAMEL][part] = details
 
     assert mbids(find()) == [PETITS_MACHINS, ECHOES_OF_SPAIN]
 

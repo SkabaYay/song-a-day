@@ -14,6 +14,8 @@ class ListenBrainzClient:
     def find_candidates(self, genre, pop_begin, pop_end):
         """Return every Candidate found for a Genre, in no particular order.
 
+        Different recordings of one title are returned as separate Candidates.
+
         The popularity range is a percentage, where 0 is the MOST popular.
         """
         mbids = self._matching_recordings(genre, pop_begin, pop_end)

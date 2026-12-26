@@ -79,7 +79,10 @@ class PreparedReplies(FirstMatchRegistry):
 
 @pytest.fixture(autouse=True)
 def http():
-    """Prepare replies to HTTP requests. No request reaches the network."""
+    """Prepare replies to a test's HTTP requests, which never reach the network.
+
+    This covers only requests made with the `requests` package.
+    """
     with responses.RequestsMock(
         assert_all_requests_are_fired=False, registry=PreparedReplies
     ) as http:

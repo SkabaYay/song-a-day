@@ -1,6 +1,5 @@
 """Prove that a request without a prepared reply fails the test that made it."""
 
-import os
 import subprocess
 import sys
 from pathlib import Path
@@ -26,7 +25,6 @@ def test_an_unprepared_request_fails_the_test_even_if_its_error_is_caught(tmp_pa
     run = subprocess.run(
         [sys.executable, "-m", "pytest", "-p", "tests.conftest", str(test_file)],
         cwd=BACKEND,
-        env=os.environ,
         capture_output=True,
         text=True,
         timeout=60,
