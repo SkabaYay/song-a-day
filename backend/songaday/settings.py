@@ -17,6 +17,11 @@ def read_settings():
     return {**dotenv_values(ENV_FILE), **os.environ}
 
 
+def optional_setting(settings, name):
+    """Return the named setting, or None if it is missing or blank."""
+    return (settings.get(name) or "").strip() or None
+
+
 def database_url(settings, name):
     """Return the named setting as a URL that uses psycopg 3."""
     url = settings.get(name)

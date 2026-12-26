@@ -4,6 +4,8 @@ from contextlib import contextmanager
 
 import flask_migrate
 import pytest
+import responses
+from responses.registries import FirstMatchRegistry
 from sqlalchemy import event, text
 from sqlalchemy.engine import Engine
 from sqlalchemy.pool import NullPool
@@ -59,6 +61,36 @@ def refuse_other_connections(*_):
             "This connection would not be rolled back after the test. "
             "Use the session fixture instead, and don't create another app."
         )
+
+
+class PreparedReplies(FirstMatchRegistry):
+    """Prepared replies, with a note of each request that had none."""
+
+    def __init__(self):
+        super().__init__()
+        self.unprepared = []
+
+    def find(self, request):
+        reply, reasons = super().find(request)
+        if reply is None:
+            self.unprepared.append(f"{request.method} {request.url}")
+        return reply, reasons
+
+
+@pytest.fixture(autouse=True)
+def http():
+    """Prepare replies to a test's HTTP requests, which never reach the network.
+
+    This covers only requests made with the `requests` package.
+    """
+    with responses.RequestsMock(
+        assert_all_requests_are_fired=False, registry=PreparedReplies
+    ) as http:
+        yield http
+        unprepared = http.get_registry().unprepared
+    # The request also raises an error, but the code under test may catch it.
+    if unprepared:
+        pytest.fail(f"Requests with no prepared reply: {', '.join(unprepared)}")
 
 
 @pytest.fixture(scope="session")

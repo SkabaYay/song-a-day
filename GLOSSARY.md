@@ -8,6 +8,10 @@ A public website that shows every visitor the same song each day, with its genre
 A title by a particular artist that has been chosen for a **Daily Pick**, including one later replaced. Different recordings of the same title by the same artist are the same song.
 _Avoid_: Track, recording (a recording is one version of a song)
 
+**Candidate**:
+A title by a particular artist that could be chosen for a **Daily Pick**, but has not been.
+_Avoid_: Spare song, result, match
+
 **Daily Pick**:
 The one **Song** assigned to a UTC date, together with its **Genre**, **Popularity Label** and **Listener Count**.
 _Avoid_: Song of the day, selection

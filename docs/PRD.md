@@ -85,11 +85,11 @@ Scheduler (daily) -> flask pick-daily -> ListenBrainz (song, genre, listeners)
 Findings below come from testing the APIs on 2026-12-20.
 
 ### ListenBrainz (`https://api.listenbrainz.org`)
-No token was needed in testing. Docs and a MetaBrainz post suggest some endpoints now require one, so support an optional token. Limit observed: 30 requests per window of roughly 10 seconds; obey the `X-RateLimit-*` headers.
+No token was needed in testing. Docs and a MetaBrainz post suggest some endpoints now require one, so support an optional token. Limit observed: 30 requests per window of roughly 10 seconds; obey the `X-RateLimit-*` headers. Make at most one call per second, and identify the site on every request with the User-Agent `SongADay/0.1 ( https://github.com/SkabaYay/song-a-day )`, or ListenBrainz may block it.
 
-1. `GET /1/lb-radio/tags?tag=jazz&operator=OR&pop_begin=0&pop_end=10&count=N` returns a list of `{recording_mbid, percent, source, tag_count}`. Drop `source: "artist"`, which is a weak genre match.
+1. `GET /1/lb-radio/tags?tag=jazz&operator=OR&pop_begin=0&pop_end=10&count=N` returns a list of `{recording_mbid, percent, source, tag_count}`. Keep only `source: "recording"`, meaning the song itself has the tag. `artist` and `release-group` (album) matches are often wrong: in tests on 2026-12-26, album matches listed Coldplay and Adele as jazz, and Daft Punk as classical.
 2. `POST /1/popularity/recording` with `{"recording_mbids": [...]}` returns `total_listen_count` and `total_user_count`. Either can be null; reject nulls.
-3. `GET /1/metadata/recording/?recording_mbids=ID&inc=artist tag release` returns, keyed by ID: `recording.name`, `recording.length` (ms), `artist.name`, `release.name`, `release.year`, `release.caa_release_mbid`.
+3. `POST /1/metadata/recording/` with `{"recording_mbids": [...], "inc": "artist release"}` returns, keyed by ID: `recording.name`, `recording.length` (ms), `artist.name`, `release.name`, `release.year`, `release.caa_release_mbid`. Recordings with no metadata are left out. The `GET` version would need a very long URL for hundreds of IDs.
 
 **The popularity scale is inverted.** `percent` near 0 is the MOST popular and near 100 the least, although the docs imply the reverse. Jazz at 0-20 returned songs with about 9,000-89,000 listeners; at 80-100, under 250 or null. Always assign the label from `total_user_count`.
 
