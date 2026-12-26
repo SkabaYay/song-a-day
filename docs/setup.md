@@ -14,7 +14,7 @@ The script asks for the `postgres` password, which it never displays or saves. I
 
 `.env` can also hold an optional ListenBrainz token, which `.env.example` explains.
 
-It is safe to run again. If `.env` already exists, the script asks before replacing it. Replacing it also gives the `songaday` login a new password; keeping it leaves the password alone.
+It is safe to run again. If `.env` already exists, the script asks before replacing it. Replacing it discards everything in it, including any ListenBrainz token, and gives the `songaday` login a new password; keeping it leaves the password alone.
 
 If PostgreSQL is installed elsewhere or uses another port, add `-PgBin "D:\path\to\bin"` or `-Port 5433`.
 

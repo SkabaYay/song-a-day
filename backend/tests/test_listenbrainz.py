@@ -66,9 +66,10 @@ def find(http, replies):
     """Find Candidates, with ListenBrainz giving the test's replies."""
 
     def find(genre="jazz", pop_begin=10, pop_end=50, token=None):
-        http.get(TAGS, json=replies.tags)
-        http.post(POPULARITY, json=replies.popularity)
-        http.post(METADATA, json=replies.metadata)
+        # Given json=None, `responses` would send nothing instead of a null.
+        http.get(TAGS, body=json.dumps(replies.tags))
+        http.post(POPULARITY, body=json.dumps(replies.popularity))
+        http.post(METADATA, body=json.dumps(replies.metadata))
         client = ListenBrainzClient(token)
         return client.find_candidates(genre, pop_begin, pop_end)
 
@@ -432,6 +433,13 @@ ERROR_REPLY = {"code": 500, "error": "Something went wrong"}
         ("tags", [{"mbid": CAMEL, "source": "recording"}]),
         ("tags", [{"recording_mbid": CAMEL}]),
         ("tags", [{"recording_mbid": CAMEL, "source": "track"}]),
+        (
+            "tags",
+            [
+                {"recording_mbid": CAMEL, "source": "track"},
+                {"recording_mbid": ECHOES_OF_SPAIN, "source": "artist"},
+            ],
+        ),
         ("popularity", {}),
         ("popularity", []),
         ("popularity", [{"recording_mbid": "another", "total_user_count": 5}]),
@@ -443,6 +451,7 @@ ERROR_REPLY = {"code": 500, "error": "Something went wrong"}
         ("metadata", {"payload": {CAMEL: {}}}),
         ("metadata", {CAMEL: {}}),
         ("metadata", {CAMEL: {"recording": {"title": "Camel"}, "artist": {}}}),
+        ("metadata", {CAMEL: {"recording": {"name": "Camel"}, "artist": {}}}),
         ("metadata", {CAMEL: "text"}),
         ("metadata", {CAMEL: {"recording": "text"}}),
     ],
@@ -504,3 +513,35 @@ def test_an_absurd_reset_time_is_refused(find, http):
 
     with pytest.raises(MusicSourceError, match="GET /lb-radio/tags"):
         find()
+
+
+@pytest.mark.parametrize("location", ["http://[bad", "http://caf\xe9/"])
+def test_a_redirect_to_an_unreadable_address_is_still_a_music_source_error(
+    find, http, location
+):
+    for _ in range(3):
+        http.get(TAGS, status=302, headers={"Location": location})
+
+    with pytest.raises(MusicSourceError, match="GET /lb-radio/tags"):
+        find()
+
+
+def test_absurdly_nested_json_is_still_a_music_source_error(find, http):
+    for _ in range(3):
+        http.get(TAGS, body="[" * 200_000)
+
+    with pytest.raises(MusicSourceError, match="unexpected format"):
+        find()
+
+
+@pytest.mark.parametrize("details", [None, {}])
+def test_a_recording_with_empty_metadata_is_dropped(find, replies, details):
+    replies.metadata[CAMEL] = details
+
+    assert mbids(find()) == [PETITS_MACHINS, ECHOES_OF_SPAIN]
+
+
+def test_only_artist_and_album_matches_gives_no_candidates(find, replies):
+    replies.tags = [match for match in replies.tags if match["source"] != "recording"]
+
+    assert find() == []

@@ -40,6 +40,7 @@ class ListenBrainzClient:
         """Return every Candidate found for a Genre, in no particular order.
 
         Different recordings of one title are returned as separate Candidates.
+        Some may already have been used as Songs, which is not checked here.
 
         The popularity range is a percentage, where 0 is the MOST popular.
 
@@ -85,7 +86,8 @@ class ListenBrainzClient:
                 return self._attempt(name, method, path, read, **kwargs)
             except _BriefProblem as error:
                 problem = str(error)
-                # Wait 1 second and then 2, unless told how long.
+                # Wait 1 second and then 2, unless told how long. After the last
+                # attempt, this delays the client's next search instead.
                 self._hold(attempt if error.wait is None else error.wait)
         raise MusicSourceError(
             f"{name} failed {ATTEMPTS} times. Last problem: {problem}."
@@ -105,7 +107,8 @@ class ListenBrainzClient:
             )
         except requests.Timeout:
             raise _BriefProblem(f"no reply within {TIMEOUT_SECONDS} seconds") from None
-        except requests.RequestException as error:
+        # An unreadable redirect address raises a plain ValueError.
+        except (requests.RequestException, ValueError) as error:
             raise _BriefProblem(f"{type(error).__name__}: {error}") from None
 
         self._hold(SECONDS_BETWEEN_CALLS)
@@ -122,7 +125,7 @@ class ListenBrainzClient:
             raise MusicSourceError(f"{name} failed: HTTP {status}.")
         try:
             return read(reply.json())
-        except (AttributeError, KeyError, TypeError, ValueError):
+        except (AttributeError, KeyError, TypeError, ValueError, RecursionError):
             raise _BriefProblem("the reply had an unexpected format") from None
 
     def _authorize(self, request):
@@ -159,12 +162,13 @@ def _reset_in(reply):
 def _read_matches(matches):
     """Return the MBID of each recording that itself has the tag, once."""
     _expect(isinstance(matches, list))
-    sources = {match["source"] for match in matches}
-    _expect(not matches or sources & {"recording", "artist", "release-group"})
     # Other matches mean only that the artist or album has the tag.
     mbids = [
         match["recording_mbid"] for match in matches if match["source"] == "recording"
     ]
+    # With none left, an unknown source may be "recording" under a new name.
+    sources = {match["source"] for match in matches}
+    _expect(mbids or sources <= {"artist", "release-group"})
     return list(dict.fromkeys(mbids))
 
 
@@ -182,12 +186,14 @@ def _read_candidates(metadata, counts):
     _expect(isinstance(metadata, dict))
     if not metadata:
         return []
-    known = [mbid for mbid in counts if mbid in metadata]
+    known = {mbid: metadata[mbid] or {} for mbid in counts if mbid in metadata}
     # One recording may lack a name, but if all do then the format has changed.
     # This also catches an error message, which has none of the recordings.
     for part in ("recording", "artist"):
-        _expect(any("name" in (metadata[mbid].get(part) or {}) for mbid in known))
-    candidates = [_candidate(mbid, counts[mbid], metadata[mbid]) for mbid in known]
+        _expect(any("name" in (details.get(part) or {}) for details in known.values()))
+    candidates = [
+        _candidate(mbid, counts[mbid], details) for mbid, details in known.items()
+    ]
     return [candidate for candidate in candidates if candidate]
 
 
