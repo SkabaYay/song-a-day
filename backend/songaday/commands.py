@@ -18,9 +18,12 @@ from songaday.sources.listenbrainz import ListenBrainzClient
 TRIES = 10
 DAYS_FILLED = 4
 
-# The database's names for what another run can take while this one searches.
-DATE_TAKEN = "uq_daily_picks_date"
-SONG_TAKEN = {"uq_songs_matching_key", "uq_songs_recording_mbid"}
+# The database refuses these when another run has just taken the date or the Song.
+TAKEN = {
+    "uq_daily_picks_date",
+    "uq_songs_matching_key",
+    "uq_songs_recording_mbid",
+}
 
 
 @click.command("pick-daily")
@@ -63,7 +66,9 @@ def _fill(day, client, rng):
     """Save a Daily Pick for a date, and return a line saying what happened."""
     tried = set()
     failures = []
-    for _ in range(TRIES):
+    while not _is_filled(day):
+        if len(tried) == TRIES:
+            raise click.ClickException(_describe_failure(day, failures))
         try:
             details = _find_pick_details(day, tried, client, rng)
         except MusicSourceError as error:
@@ -78,14 +83,15 @@ def _fill(day, client, rng):
         except IntegrityError as error:
             # This also undoes the Song, which would otherwise count as used.
             db.session.rollback()
-            constraint = error.orig.diag.constraint_name
-            if constraint == DATE_TAKEN:
-                return f"{day}: already filled by another run."
-            if constraint not in SONG_TAKEN:
+            if error.orig.diag.constraint_name not in TAKEN:
                 raise
         else:
             return _describe(pick)
-    raise click.ClickException(_describe_failure(day, failures))
+    return f"{day}: already filled by another run."
+
+
+def _is_filled(day):
+    return db.session.scalar(select(DailyPick.id).filter_by(date=day)) is not None
 
 
 def _find_pick_details(day, tried, client, rng):
@@ -132,7 +138,7 @@ def _describe_failure(day, failures):
     message = (
         f"No Song was found for {day} after {TRIES} tries. "
         f"Service failures: {len(failures)}. "
-        f"Searches with no Song: {TRIES - len(failures)}."
+        f"Searches with no usable Song: {TRIES - len(failures)}."
     )
     return f"{message} Last failure: {failures[-1]}" if failures else message
 

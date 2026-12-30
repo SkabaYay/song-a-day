@@ -283,7 +283,7 @@ def test_a_date_without_a_song_after_10_tries_stops_the_run(
     assert result.stdout.startswith("2026-12-30: Title 1")
     assert result.stderr == (
         "Error: No Song was found for 2026-12-31 after 10 tries. "
-        "Service failures: 0. Searches with no Song: 10.\n"
+        "Service failures: 0. Searches with no usable Song: 10.\n"
     )
     assert picked_dates(session) == [TODAY]
     assert len(listenbrainz.searches) == 11
@@ -335,7 +335,7 @@ def test_an_outage_is_told_apart_from_a_lack_of_songs(
     assert result.exit_code == 1
     assert result.stderr == (
         "Error: No Song was found for 2026-12-31 after 10 tries. "
-        "Service failures: 3. Searches with no Song: 7. Last failure: "
+        "Service failures: 3. Searches with no usable Song: 7. Last failure: "
         "ListenBrainz request GET /lb-radio/tags failed: HTTP 400.\n"
     )
     assert picked_dates(session) == [TODAY]
@@ -362,6 +362,42 @@ def test_a_date_filled_by_another_run_is_skipped(
     # "Title 2" was found for tomorrow, and must stay available for later.
     titles = session.scalars(select(Song.title)).all()
     assert sorted(titles) == ["Saved for 2026-12-31", "Title 1", "Title 3", "Title 4"]
+
+
+@pytest.mark.parametrize("number", [2, 11])
+def test_a_date_filled_by_another_run_during_failed_searches_is_skipped(
+    pick_daily, listenbrainz, session, save_pick, number
+):
+    # All 10 of tomorrow's searches would fail. Another run fills it during the
+    # first or the last of them.
+    def fail_while_another_run_fills_tomorrow():
+        if len(listenbrainz.searches) == number:
+            save_pick(NEXT_4_DAYS[1])
+        return 2 <= len(listenbrainz.searches) <= number
+
+    listenbrainz.fails = fail_while_another_run_fills_tomorrow
+
+    result = pick_daily()
+
+    assert (result.exit_code, result.stderr) == (0, "")
+    assert picked_dates(session) == NEXT_4_DAYS
+    assert len(listenbrainz.searches) == number + 2
+
+
+def test_another_run_picking_the_same_song_for_the_same_date_is_skipped(
+    pick_daily, listenbrainz, session, save_pick
+):
+    def find_while_another_run_picks_the_same():
+        if len(listenbrainz.searches) == 1:
+            save_pick(TODAY, title="Title 1")
+        return listenbrainz.a_new_song()
+
+    listenbrainz.find = find_while_another_run_picks_the_same
+
+    result = pick_daily("--days", "1")
+
+    assert result.stdout == "2026-12-30: already filled by another run.\n"
+    assert len(listenbrainz.searches) == 1
 
 
 @pytest.mark.parametrize(
