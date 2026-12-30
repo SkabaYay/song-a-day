@@ -12,6 +12,7 @@ from sqlalchemy.pool import NullPool
 
 from songaday import create_app, db
 from songaday.settings import SettingsError, database_url, read_settings
+from songaday.sources import listenbrainz
 
 # Postgres cuts names off at 63 characters, which could drop the suffix.
 SAFE_NAME = re.compile(r"[A-Za-z0-9_-]{0,58}_test")
@@ -91,6 +92,28 @@ def http():
     # The request also raises an error, but the code under test may catch it.
     if unprepared:
         pytest.fail(f"Requests with no prepared reply: {', '.join(unprepared)}")
+
+
+class FakeClock:
+    """Stands in for the time module, noting each wait instead of waiting."""
+
+    def __init__(self):
+        self.now = 1000.0
+        self.waits = []
+
+    def monotonic(self):
+        return self.now
+
+    def sleep(self, seconds):
+        self.waits.append(seconds)
+        self.now += seconds
+
+
+@pytest.fixture
+def clock(monkeypatch):
+    clock = FakeClock()
+    monkeypatch.setattr(listenbrainz, "time", clock)
+    return clock
 
 
 @pytest.fixture(scope="session")

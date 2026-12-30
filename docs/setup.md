@@ -38,6 +38,22 @@ Then, still in `backend`:
 
 The app has no pages yet, so every address returns "Not Found".
 
+To choose songs for today and the next 3 days, in UTC:
+
+```powershell
+.venv\Scripts\python -m flask --app songaday pick-daily
+```
+
+It searches ListenBrainz, so it needs an internet connection and takes several seconds or more per date. It prints each new pick and leaves dates that already have one alone, so it is safe to run again. Add `--days 30` to fill 30 days, counting today. If a date can't be filled, it stops there with an error and keeps the dates before it.
+
+To replace the pick for today or a later date:
+
+```powershell
+.venv\Scripts\python -m flask --app songaday replace-pick 2027-01-15
+```
+
+It prints the old and new picks. The old song is never picked again. If no replacement is found, the old pick stays.
+
 Run `db upgrade` again whenever a new migration is added. It updates the database in `DATABASE_URL`.
 
 The tests use only the database in `TEST_DATABASE_URL`, which they empty and rebuild with the same migrations on every run. They refuse to start if it is missing or if the database's name doesn't end in `_test`.

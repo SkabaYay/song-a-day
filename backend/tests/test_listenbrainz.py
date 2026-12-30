@@ -7,8 +7,9 @@ import pytest
 import requests
 
 from songaday.sources import Candidate, MusicSourceError
-from songaday.sources import listenbrainz
 from songaday.sources.listenbrainz import ListenBrainzClient
+
+pytestmark = pytest.mark.usefixtures("clock")
 
 RECORDED = Path(__file__).parent / "recorded" / "listenbrainz"
 TAGS = "https://api.listenbrainz.org/1/lb-radio/tags"
@@ -32,28 +33,6 @@ class Replies:
     @staticmethod
     def _read(name):
         return json.loads((RECORDED / f"{name}.json").read_text(encoding="utf-8"))
-
-
-class FakeClock:
-    """Stands in for the time module, noting each wait instead of waiting."""
-
-    def __init__(self):
-        self.now = 1000.0
-        self.waits = []
-
-    def monotonic(self):
-        return self.now
-
-    def sleep(self, seconds):
-        self.waits.append(seconds)
-        self.now += seconds
-
-
-@pytest.fixture(autouse=True)
-def clock(monkeypatch):
-    clock = FakeClock()
-    monkeypatch.setattr(listenbrainz, "time", clock)
-    return clock
 
 
 @pytest.fixture
