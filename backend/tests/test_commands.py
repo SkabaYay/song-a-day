@@ -44,7 +44,7 @@ def now(monkeypatch):
 
 
 class FakeListenBrainz:
-    """Finds one new Song per search, unless a test changes `find` or `fails`."""
+    """Finds one new Candidate per search, unless a test changes `find` or `fails`."""
 
     def __init__(self, http):
         self.searches = []
@@ -110,7 +110,9 @@ def listenbrainz(http):
 def run(migrated_app, session):
     def run(*args, **settings):
         result = migrated_app.test_cli_runner(**settings).invoke(args=args)
-        # Forget what was saved, so that reading it back asks Postgres.
+        # Undo anything the command left unsaved, and forget the rest, so that
+        # reading it back asks Postgres.
+        session.rollback()
         session.expunge_all()
         return result
 
@@ -148,6 +150,22 @@ def save_pick(session):
         session.commit()
 
     return save_pick
+
+
+@pytest.fixture
+def lose_first_song(listenbrainz, save_pick):
+    """Have another run use the first Song found, just before it can be saved."""
+
+    def lose_first_song(find_later):
+        def find():
+            if len(listenbrainz.searches) > 1:
+                return find_later()
+            save_pick(TODAY + timedelta(20), title="Title 1")
+            return listenbrainz.a_new_song()
+
+        listenbrainz.find = find
+
+    return lose_first_song
 
 
 def picks(session):
@@ -293,7 +311,7 @@ def test_a_date_without_a_song_after_10_tries_stops_the_run(
     assert result.stdout.startswith("2026-12-30: Title 1")
     assert result.stderr == (
         "Error: No Song was found for 2026-12-31 after 10 tries. "
-        "Service failures: 0. Searches with no usable Song: 10.\n"
+        "Service failures: 0. Searches with no usable Candidate: 10.\n"
     )
     assert picked_dates(session) == [TODAY]
     assert len(listenbrainz.searches) == 11
@@ -345,7 +363,7 @@ def test_an_outage_is_told_apart_from_a_lack_of_songs(
     assert result.exit_code == 1
     assert result.stderr == (
         "Error: No Song was found for 2026-12-31 after 10 tries. "
-        "Service failures: 3. Searches with no usable Song: 7. Last failure: "
+        "Service failures: 3. Searches with no usable Candidate: 7. Last failure: "
         "ListenBrainz request GET /lb-radio/tags failed: HTTP 400.\n"
     )
     assert picked_dates(session) == [TODAY]
@@ -523,7 +541,7 @@ def test_a_replaced_song_is_never_picked_again(
 
     for result in (pick_daily(), replace_pick(str(TODAY))):
         assert result.exit_code == 1
-        assert "Searches with no usable Song: 10." in result.stderr
+        assert "Searches with no usable Candidate: 10." in result.stderr
 
     assert [pick.song.title for pick in picks(session)] == ["Title 1"]
 
@@ -556,19 +574,12 @@ def test_a_date_that_cannot_be_replaced_is_refused(
 
 
 def test_the_old_pick_stays_if_no_replacement_is_found(
-    replace_pick, listenbrainz, session, save_pick
+    replace_pick, listenbrainz, session, save_pick, lose_first_song
 ):
     save_pick(TODAY)
-
-    def find_while_another_run_uses_the_song():
-        if len(listenbrainz.searches) == 1:
-            save_pick(TODAY + timedelta(20), title="Title 1")
-            return listenbrainz.a_new_song()
-        return []
-
     # The first Song is refused when saved, the next search fails and the rest
     # find nothing.
-    listenbrainz.find = find_while_another_run_uses_the_song
+    lose_first_song(find_later=list)
     listenbrainz.fails = lambda: len(listenbrainz.searches) == 2
 
     result = replace_pick(str(TODAY))
@@ -612,16 +623,10 @@ def test_overlapping_replacements_do_not_mix_their_details(
 
 
 def test_a_replacement_song_just_used_by_another_run_is_passed_over(
-    replace_pick, listenbrainz, session, save_pick
+    replace_pick, listenbrainz, session, save_pick, lose_first_song
 ):
     save_pick(TODAY)
-
-    def find_while_another_run_uses_the_first_song():
-        if len(listenbrainz.searches) == 1:
-            save_pick(TODAY + timedelta(20), title="Title 1")
-        return listenbrainz.a_new_song()
-
-    listenbrainz.find = find_while_another_run_uses_the_first_song
+    lose_first_song(find_later=listenbrainz.a_new_song)
 
     result = replace_pick(str(TODAY))
 

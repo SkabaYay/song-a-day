@@ -9,6 +9,7 @@ from songaday.picker import GENRES, choose, draw
 from songaday.sources import Candidate
 
 DAY = date(2026, 12, 25)
+NEVER_POPULAR = ["Classical", "Opera", "Gospel", "Afrobeat", "UK Garage"]
 
 
 def draws(genres_by_date=None, tried=(), times=5000):
@@ -46,15 +47,12 @@ def test_genres_and_labels_have_equal_chances():
 
     genres = Counter(genre for genre, _ in drawn)
     assert min(genres.values()) > 200 and max(genres.values()) < 400
-    blocked = {"Classical", "Opera", "Gospel", "Afrobeat", "UK Garage"}
-    labels = Counter(label for genre, label in drawn if genre not in blocked)
+    labels = Counter(label for genre, label in drawn if genre not in NEVER_POPULAR)
     assert labels.keys() == {"Popular", "Moderate", "Niche"}
     assert max(labels.values()) - min(labels.values()) < 600
 
 
-@pytest.mark.parametrize(
-    "genre", ["Classical", "Opera", "Gospel", "Afrobeat", "UK Garage"]
-)
+@pytest.mark.parametrize("genre", NEVER_POPULAR)
 def test_blocked_pairs_are_never_drawn(genre):
     assert {label for drawn, label in draws() if drawn == genre} == {
         "Moderate",

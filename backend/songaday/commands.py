@@ -3,6 +3,7 @@
 import sys
 from datetime import UTC, datetime, timedelta
 from random import Random
+from typing import NamedTuple
 
 import click
 from flask import current_app
@@ -19,11 +20,20 @@ TRIES = 10
 DAYS_FILLED = 4
 
 # The database refuses these when another run has just taken the date or the Song.
-TAKEN = {
+TAKEN_CONSTRAINTS = {
     "uq_daily_picks_date",
     "uq_songs_matching_key",
     "uq_songs_recording_mbid",
 }
+
+
+class PickDetails(NamedTuple):
+    """Everything in a Daily Pick except its date."""
+
+    song: Song
+    genre: str
+    popularity_label: str
+    listener_count: int
 
 
 @click.command("pick-daily")
@@ -51,7 +61,7 @@ def pick_daily(days):
     client = _listenbrainz()
     rng = Random()
     for day in missing:
-        pick = _choose_pick(day, client, rng)
+        pick = _fill(day, client, rng)
         click.echo(_describe(pick) if pick else f"{day}: already filled by another run.")
 
 
@@ -71,7 +81,7 @@ def replace_pick(day):
     if not pick:
         raise click.ClickException(f"There is no pick for {day} to replace.")
     old = _describe(pick)
-    pick = _choose_pick(day, _listenbrainz(), Random(), replacing=True)
+    _replace(pick, _listenbrainz(), Random())
     click.echo(f"Old: {old}")
     click.echo(f"New: {_describe(pick)}")
 
@@ -92,43 +102,59 @@ def _pick_for(day):
     return db.session.scalar(select(DailyPick).filter_by(date=day))
 
 
-def _choose_pick(day, client, rng, *, replacing=False):
-    """Choose, save and return the Daily Pick for a date.
+def _fill(day, client, rng):
+    """Save and return a new Daily Pick, or None if another run fills the date."""
+    searches = _search_repeatedly(day, client, rng)
+    while not _pick_for(day):
+        details = next(searches)
+        pick = DailyPick(date=day)
+        if details and _save(pick, details):
+            return pick
+    return None
 
-    Unless replacing, returns None if another run fills the date first.
-    """
+
+def _replace(pick, client, rng):
+    """Give a saved Daily Pick a new Song, and the details that go with it."""
+    for details in _search_repeatedly(pick.date, client, rng):
+        if not details:
+            continue
+        # Another run may have replaced it during the search. Only details that
+        # differ are written, so compare with what is there now.
+        db.session.refresh(pick, with_for_update=True)
+        if _save(pick, details):
+            return
+
+
+def _save(pick, details):
+    """Save a Daily Pick, or return False if another run took its date or Song."""
+    pick.song = details.song
+    pick.genre = details.genre
+    pick.popularity_label = details.popularity_label
+    pick.listener_count = details.listener_count
+    db.session.add(pick)
+    try:
+        db.session.commit()
+    except IntegrityError as error:
+        # This also undoes the Song, which would otherwise count as used.
+        db.session.rollback()
+        if error.orig.diag.constraint_name not in TAKEN_CONSTRAINTS:
+            raise
+        return False
+    return True
+
+
+def _search_repeatedly(day, client, rng):
+    """Yield what each try finds, which may be None, until there are none left."""
     tried = set()
     failures = []
-    while True:
-        saved = _pick_for(day)
-        if saved and not replacing:
-            return None
-        if len(tried) == TRIES:
-            raise click.ClickException(_describe_failure(day, failures))
+    while len(tried) < TRIES:
         try:
             details = _find_pick_details(day, tried, client, rng)
         except MusicSourceError as error:
             failures.append(error)
-            continue
-        if not details:
-            continue
-        if saved:
-            # Another run may have replaced it during the search. Only details that
-            # differ are written, so compare with what is there now.
-            db.session.refresh(saved, with_for_update=True)
-        pick = saved or DailyPick(date=day)
-        for name, value in details.items():
-            setattr(pick, name, value)
-        db.session.add(pick)
-        try:
-            db.session.commit()
-        except IntegrityError as error:
-            # This also undoes the Song, which would otherwise count as used.
-            db.session.rollback()
-            if error.orig.diag.constraint_name not in TAKEN:
-                raise
-        else:
-            return pick
+            details = None
+        yield details
+    raise click.ClickException(_describe_failure(day, failures))
 
 
 def _find_pick_details(day, tried, client, rng):
@@ -152,12 +178,7 @@ def _find_pick_details(day, tried, client, rng):
     chosen = picker.choose(candidates, label, used_keys, used_mbids, rng)
     if not chosen:
         return None
-    return {
-        "song": _song(chosen),
-        "genre": genre,
-        "popularity_label": label,
-        "listener_count": chosen.listener_count,
-    }
+    return PickDetails(_song(chosen), genre, label, chosen.listener_count)
 
 
 def _song(candidate):
@@ -175,7 +196,7 @@ def _describe_failure(day, failures):
     message = (
         f"No Song was found for {day} after {TRIES} tries. "
         f"Service failures: {len(failures)}. "
-        f"Searches with no usable Song: {TRIES - len(failures)}."
+        f"Searches with no usable Candidate: {TRIES - len(failures)}."
     )
     return f"{message} Last failure: {failures[-1]}" if failures else message
 
