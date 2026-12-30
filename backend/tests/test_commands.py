@@ -6,7 +6,7 @@ from urllib.parse import parse_qs, urlsplit
 import pytest
 from sqlalchemy import select, update
 
-from songaday import commands, picker
+from songaday import picker
 from songaday.models import DailyPick, Song
 
 pytestmark = pytest.mark.usefixtures("clock", "now")
