@@ -32,6 +32,10 @@ _Avoid_: Popularity score, tier
 The number of ListenBrainz users known to have listened to a **Daily Pick**'s **Song**. It is not a worldwide figure.
 _Avoid_: Plays, listens, streams
 
+**Clip**:
+A short excerpt of a **Song** that a **Visitor** can play on the page. Not every Song has one.
+_Avoid_: Preview, sample
+
 **Visitor**:
 A member of the public viewing the site without signing in.
 _Avoid_: User

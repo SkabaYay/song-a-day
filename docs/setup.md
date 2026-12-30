@@ -12,9 +12,9 @@ powershell -ExecutionPolicy Bypass -File scripts\setup-db.ps1
 
 The script asks for the `postgres` password, which it never displays or saves. It creates a limited `songaday` login that owns two databases, `songaday` and `songaday_test`, and writes their URLs to `.env`. Git ignores that file; `.env.example` shows what it contains.
 
-`.env` can also hold an optional ListenBrainz token, which `.env.example` explains.
+`.env` can also hold an optional ListenBrainz token and a setting that turns Clips off, which `.env.example` explains.
 
-It is safe to run again. If `.env` already exists, the script asks before replacing it. Replacing it discards everything in it, including any ListenBrainz token, and gives the `songaday` login a new password; keeping it leaves the password alone.
+It is safe to run again. If `.env` already exists, the script asks before replacing it. Replacing it discards everything in it, including any optional settings, and gives the `songaday` login a new password; keeping it leaves the password alone.
 
 If PostgreSQL is installed elsewhere or uses another port, add `-PgBin "D:\path\to\bin"` or `-Port 5433`.
 
@@ -36,7 +36,7 @@ Then, still in `backend`:
 .venv\Scripts\python -m flask --app songaday run        # start the app
 ```
 
-The app has no pages yet, so every address returns "Not Found".
+The app has no pages yet. While it runs, <http://localhost:5000/api/today> returns today's Daily Pick as JSON, or the latest earlier one if today has none. Until a pick has been chosen, it returns a 503 error.
 
 To choose songs for today and the next 3 days, in UTC:
 

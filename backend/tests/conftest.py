@@ -1,6 +1,7 @@
 import os
 import re
 from contextlib import contextmanager
+from datetime import UTC, datetime, timedelta, timezone
 
 import flask_migrate
 import pytest
@@ -10,7 +11,7 @@ from sqlalchemy import event, text
 from sqlalchemy.engine import Engine
 from sqlalchemy.pool import NullPool
 
-from songaday import create_app, db
+from songaday import api, commands, create_app, db
 from songaday.settings import SettingsError, database_url, read_settings
 from songaday.sources import listenbrainz
 
@@ -116,11 +117,38 @@ def clock(monkeypatch):
     return clock
 
 
+class FakeDatetime:
+    """Stands in for the datetime class, shortly before midnight in UTC."""
+
+    def __init__(self):
+        self.time = datetime(2026, 12, 30, 23, 59, tzinfo=UTC)
+
+    def now(self, tz=None):
+        if tz:
+            return self.time.astimezone(tz)
+        # Without a time zone, Python gives the computer's local time.
+        return self.time.astimezone(timezone(timedelta(hours=9))).replace(tzinfo=None)
+
+
+@pytest.fixture
+def now(monkeypatch):
+    now = FakeDatetime()
+    monkeypatch.setattr(commands, "datetime", now)
+    monkeypatch.setattr(api, "datetime", now)
+    return now
+
+
 @pytest.fixture(scope="session")
 def migrated_app():
     """The application, with its test database emptied and migrated afresh."""
     # A pooled connection could be reused without passing the check above.
-    app = create_app({"SQLALCHEMY_ENGINE_OPTIONS": {"poolclass": NullPool}})
+    app = create_app(
+        {
+            "SQLALCHEMY_ENGINE_OPTIONS": {"poolclass": NullPool},
+            # The developer's .env may turn Clips off.
+            "CLIPS_ENABLED": "true",
+        }
+    )
     with app.app_context(), allow_connections():
         with db.engine.begin() as connection:
             # Ask Postgres itself before destroying anything.
