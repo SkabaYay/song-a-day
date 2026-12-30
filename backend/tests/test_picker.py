@@ -53,7 +53,7 @@ def test_genres_and_labels_have_equal_chances():
 
 
 @pytest.mark.parametrize("genre", ["Classical", "Gospel", "Afrobeat", "UK Garage"])
-def test_pairs_with_wrong_results_are_never_drawn(genre):
+def test_blocked_pairs_are_never_drawn(genre):
     assert {label for drawn, label in draws() if drawn == genre} == {
         "Moderate",
         "Niche",

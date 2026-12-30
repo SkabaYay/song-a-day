@@ -91,7 +91,7 @@ No token was needed in testing. Docs and a MetaBrainz post suggest some endpoint
 2. `POST /1/popularity/recording` with `{"recording_mbids": [...]}` returns `total_listen_count` and `total_user_count`. Either can be null; reject nulls.
 3. `POST /1/metadata/recording/` with `{"recording_mbids": [...], "inc": "artist release"}` returns, keyed by ID: `recording.name`, `recording.length` (ms), `artist.name`, `release.name`, `release.year`, `release.caa_release_mbid`. Recordings with no metadata are left out. The `GET` version would need a very long URL for hundreds of IDs.
 
-**The popularity scale is inverted.** `percent` near 0 is the MOST popular and near 100 the least, although the docs imply the reverse. Jazz at 0-20 returned songs with about 9,000-89,000 listeners; at 80-100, under 250 or null. The ranges only narrow the search: many results fall outside the drawn label's listener range and are discarded. Always check the label against `total_user_count`.
+**The popularity scale is inverted.** `percent` near 0 is the MOST popular and near 100 the least, although the docs imply the reverse. Jazz at 0-20 returned songs with about 9,000-89,000 listeners; at 80-100, under 250 or null. The ranges only narrow the search: many candidates fall outside the drawn label's listener range and are discarded. Always check the label against `total_user_count`.
 
 | Label | Query range | `total_user_count` |
 |---|---|---|

@@ -44,7 +44,7 @@ def pick_daily(days):
         client = ListenBrainzClient(current_app.config["LISTENBRAINZ_TOKEN"])
         rng = Random()
         for day in missing:
-            pick = DailyPick(date=day, **_find_pick(day, client, rng))
+            pick = DailyPick(date=day, **_find_pick_details(day, client, rng))
             db.session.add(pick)
             db.session.commit()
             click.echo(_describe(pick))
@@ -57,7 +57,7 @@ def _allow_any_title():
     sys.stdout.reconfigure(errors="replace")
 
 
-def _find_pick(day, client, rng):
+def _find_pick_details(day, client, rng):
     """Return a new Song for a date, with the other details of its Daily Pick."""
     genres_by_date = {
         date: genre
@@ -69,9 +69,9 @@ def _find_pick(day, client, rng):
     for _ in range(TRIES):
         genre, label = picker.draw(day, genres_by_date, tried, rng)
         tried.add((genre, label))
-        scale = picker.LABELS[label]
+        ranges = picker.LABELS[label]
         candidates = client.find_candidates(
-            genre.lower(), scale.pop_begin, scale.pop_end
+            genre.lower(), ranges.pop_begin, ranges.pop_end
         )
         chosen = picker.choose(candidates, label, used_keys, used_mbids, rng)
         if chosen:

@@ -37,9 +37,9 @@ GENRES = (
 GENRE_GAP = timedelta(days=7)
 
 
-class Label(NamedTuple):
+class LabelRanges(NamedTuple):
     # The part of ListenBrainz's popularity scale to search, where 0 is the MOST
-    # popular. It only narrows the search, so many results don't fit the label.
+    # popular. It only narrows the search, so many Candidates don't fit.
     pop_begin: int
     pop_end: int
     # The Listener Counts that fit, from `fewest` up to but not including `limit`.
@@ -48,13 +48,13 @@ class Label(NamedTuple):
 
 
 LABELS = {
-    "Popular": Label(0, 10, 40_000, float("inf")),
-    "Moderate": Label(10, 50, 5_000, 40_000),
-    "Niche": Label(50, 90, 300, 5_000),
+    "Popular": LabelRanges(0, 10, 40_000, float("inf")),
+    "Moderate": LabelRanges(10, 50, 5_000, 40_000),
+    "Niche": LabelRanges(50, 90, 300, 5_000),
 }
 
-# Pairs whose results are mostly wrong. Empty ones needn't be listed, as another
-# pair is tried instead.
+# Pairs whose Candidates are mostly wrong for the Genre. Pairs with none needn't be
+# listed, as another is tried instead.
 BLOCKED = {
     ("Classical", "Popular"),
     ("Gospel", "Popular"),
