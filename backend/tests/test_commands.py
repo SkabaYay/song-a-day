@@ -609,3 +609,21 @@ def test_overlapping_replacements_do_not_mix_their_details(
     pick = picks(session)[0]
     assert pick.song.title.startswith("Title ")
     assert (pick.popularity_label, pick.listener_count) == ("Niche", 1_000)
+
+
+def test_a_replacement_song_just_used_by_another_run_is_passed_over(
+    replace_pick, listenbrainz, session, save_pick
+):
+    save_pick(TODAY)
+
+    def find_while_another_run_uses_the_first_song():
+        if len(listenbrainz.searches) == 1:
+            save_pick(TODAY + timedelta(20), title="Title 1")
+        return listenbrainz.a_new_song()
+
+    listenbrainz.find = find_while_another_run_uses_the_first_song
+
+    result = replace_pick(str(TODAY))
+
+    assert (result.exit_code, result.stderr) == (0, "")
+    assert picks(session)[0].song.title == "Title 2"

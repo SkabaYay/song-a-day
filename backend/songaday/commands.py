@@ -51,7 +51,7 @@ def pick_daily(days):
     client = _listenbrainz()
     rng = Random()
     for day in missing:
-        pick = _save_new_pick(day, client, rng)
+        pick = _choose_pick(day, client, rng)
         click.echo(_describe(pick) if pick else f"{day}: already filled by another run.")
 
 
@@ -71,7 +71,7 @@ def replace_pick(day):
     if not pick:
         raise click.ClickException(f"There is no pick for {day} to replace.")
     old = _describe(pick)
-    pick = _save_new_pick(day, _listenbrainz(), Random(), replacing=True)
+    pick = _choose_pick(day, _listenbrainz(), Random(), replacing=True)
     click.echo(f"Old: {old}")
     click.echo(f"New: {_describe(pick)}")
 
@@ -92,7 +92,7 @@ def _pick_for(day):
     return db.session.scalar(select(DailyPick).filter_by(date=day))
 
 
-def _save_new_pick(day, client, rng, replacing=False):
+def _choose_pick(day, client, rng, *, replacing=False):
     """Choose, save and return the Daily Pick for a date.
 
     Unless replacing, returns None if another run fills the date first.
