@@ -8,6 +8,7 @@ import click
 from flask import current_app
 from flask.cli import with_appcontext
 from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
 
 from songaday import picker
 from songaday.models import DailyPick, Song, db
@@ -16,6 +17,10 @@ from songaday.sources.listenbrainz import ListenBrainzClient
 
 TRIES = 10
 DAYS_FILLED = 4
+
+# The database's names for what another run can take while this one searches.
+DATE_TAKEN = "uq_daily_picks_date"
+SONG_TAKEN = {"uq_songs_matching_key", "uq_songs_recording_mbid"}
 
 
 @click.command("pick-daily")
@@ -42,14 +47,11 @@ def pick_daily(days):
         return
     try:
         client = ListenBrainzClient(current_app.config["LISTENBRAINZ_TOKEN"])
-        rng = Random()
-        for day in missing:
-            pick = DailyPick(date=day, **_find_pick_details(day, client, rng))
-            db.session.add(pick)
-            db.session.commit()
-            click.echo(_describe(pick))
     except MusicSourceError as error:
         raise click.ClickException(str(error)) from None
+    rng = Random()
+    for day in missing:
+        click.echo(_fill(day, client, rng))
 
 
 def _allow_any_title():
@@ -57,31 +59,62 @@ def _allow_any_title():
     sys.stdout.reconfigure(errors="replace")
 
 
-def _find_pick_details(day, client, rng):
-    """Return a new Song for a date, with the other details of its Daily Pick."""
+def _fill(day, client, rng):
+    """Save a Daily Pick for a date, and return a line saying what happened."""
+    tried = set()
+    failures = []
+    for _ in range(TRIES):
+        try:
+            details = _find_pick_details(day, tried, client, rng)
+        except MusicSourceError as error:
+            failures.append(error)
+            continue
+        if not details:
+            continue
+        pick = DailyPick(date=day, **details)
+        db.session.add(pick)
+        try:
+            db.session.commit()
+        except IntegrityError as error:
+            # This also undoes the Song, which would otherwise count as used.
+            db.session.rollback()
+            constraint = error.orig.diag.constraint_name
+            if constraint == DATE_TAKEN:
+                return f"{day}: already filled by another run."
+            if constraint not in SONG_TAKEN:
+                raise
+        else:
+            return _describe(pick)
+    raise click.ClickException(_describe_failure(day, failures))
+
+
+def _find_pick_details(day, tried, client, rng):
+    """Search once, and return a new Song with its other details, or None.
+
+    Adds the Genre and Popularity Label searched for to `tried`.
+    """
     genres_by_date = {
         date: genre
         for date, genre in db.session.execute(select(DailyPick.date, DailyPick.genre))
     }
     used_keys = set(db.session.scalars(select(Song.matching_key)))
     used_mbids = set(db.session.scalars(select(Song.recording_mbid)))
-    tried = set()
-    for _ in range(TRIES):
-        genre, label = picker.draw(day, genres_by_date, tried, rng)
-        tried.add((genre, label))
-        ranges = picker.LABELS[label]
-        candidates = client.find_candidates(
-            genre.lower(), ranges.pop_begin, ranges.pop_end
-        )
-        chosen = picker.choose(candidates, label, used_keys, used_mbids, rng)
-        if chosen:
-            return {
-                "song": _song(chosen),
-                "genre": genre,
-                "popularity_label": label,
-                "listener_count": chosen.listener_count,
-            }
-    raise click.ClickException(f"No Song was found for {day} after {TRIES} tries.")
+
+    genre, label = picker.draw(day, genres_by_date, tried, rng)
+    tried.add((genre, label))
+    ranges = picker.LABELS[label]
+    candidates = client.find_candidates(
+        genre.lower(), ranges.pop_begin, ranges.pop_end
+    )
+    chosen = picker.choose(candidates, label, used_keys, used_mbids, rng)
+    if not chosen:
+        return None
+    return {
+        "song": _song(chosen),
+        "genre": genre,
+        "popularity_label": label,
+        "listener_count": chosen.listener_count,
+    }
 
 
 def _song(candidate):
@@ -93,6 +126,15 @@ def _song(candidate):
         year=candidate.year,
         cover_release_mbid=candidate.cover_release_mbid,
     )
+
+
+def _describe_failure(day, failures):
+    message = (
+        f"No Song was found for {day} after {TRIES} tries. "
+        f"Service failures: {len(failures)}. "
+        f"Searches with no Song: {TRIES - len(failures)}."
+    )
+    return f"{message} Last failure: {failures[-1]}" if failures else message
 
 
 def _describe(pick):

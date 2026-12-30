@@ -43,12 +43,13 @@ def now(monkeypatch):
 
 
 class FakeListenBrainz:
-    """Finds one new Song per search, unless a test changes `find`."""
+    """Finds one new Song per search, unless a test changes `find` or `fails`."""
 
     def __init__(self, http):
         self.searches = []
         self.recordings = {}
         self.find = self.a_new_song
+        self.fails = lambda: False
         http.add_callback("GET", f"{API}/lb-radio/tags", self._tags)
         http.add_callback("POST", f"{API}/popularity/recording", self._popularity)
         http.add_callback("POST", f"{API}/metadata/recording/", self._metadata)
@@ -62,6 +63,8 @@ class FakeListenBrainz:
         query = parse_qs(urlsplit(request.url).query)
         label, listeners = SEARCHES[query["pop_begin"][0], query["pop_end"][0]]
         self.searches.append((query["tag"][0], label))
+        if self.fails():
+            return 400, {}, ""
         found = self.find()
         self.recordings.update({mbid: (title, listeners) for mbid, title in found})
         return self._reply(
@@ -116,11 +119,11 @@ def pick_daily(migrated_app, session):
 
 @pytest.fixture
 def save_pick(session):
-    def save_pick(day, genre="A genre"):
+    def save_pick(day, genre="A genre", mbid=None, title=None):
         number = 900_000 + day.toordinal()
         song = Song(
-            recording_mbid=f"00000000-0000-4000-8000-{number:012}",
-            title=f"Saved for {day}",
+            recording_mbid=mbid or f"00000000-0000-4000-8000-{number:012}",
+            title=title or f"Saved for {day}",
             artist="Artist",
         )
         session.add(
@@ -278,7 +281,10 @@ def test_a_date_without_a_song_after_10_tries_stops_the_run(
 
     assert result.exit_code == 1
     assert result.stdout.startswith("2026-12-30: Title 1")
-    assert result.stderr == "Error: No Song was found for 2026-12-31 after 10 tries.\n"
+    assert result.stderr == (
+        "Error: No Song was found for 2026-12-31 after 10 tries. "
+        "Service failures: 0. Searches with no Song: 10.\n"
+    )
     assert picked_dates(session) == [TODAY]
     assert len(listenbrainz.searches) == 11
 
@@ -301,16 +307,90 @@ def test_a_song_is_never_picked_twice(pick_daily, listenbrainz, session, again):
     assert picked_dates(session) == [TODAY]
 
 
-def test_a_service_failure_is_reported_without_a_traceback(pick_daily, http, session):
-    http.get(f"{API}/lb-radio/tags", status=400)
+def test_a_service_failure_is_followed_by_a_different_search(
+    pick_daily, listenbrainz, session, monkeypatch
+):
+    # With only 12 pairs to draw from, a repeat would be almost certain.
+    monkeypatch.setattr(picker, "GENRES", picker.GENRES[:4])
+    listenbrainz.fails = lambda: len(listenbrainz.searches) < 10
+
+    result = pick_daily("--days", "1")
+
+    assert (result.exit_code, result.stderr) == (0, "")
+    assert picks(session)[0].song.title == "Title 10"
+    assert len(set(listenbrainz.searches)) == 10
+
+
+def test_an_outage_is_told_apart_from_a_lack_of_songs(
+    pick_daily, listenbrainz, session
+):
+    # Today is filled, then 3 of tomorrow's searches fail and 7 find nothing.
+    listenbrainz.fails = lambda: 2 <= len(listenbrainz.searches) <= 4
+    listenbrainz.find = lambda: (
+        listenbrainz.a_new_song() if len(listenbrainz.searches) == 1 else []
+    )
 
     result = pick_daily()
 
     assert result.exit_code == 1
     assert result.stderr == (
-        "Error: ListenBrainz request GET /lb-radio/tags failed: HTTP 400.\n"
+        "Error: No Song was found for 2026-12-31 after 10 tries. "
+        "Service failures: 3. Searches with no Song: 7. Last failure: "
+        "ListenBrainz request GET /lb-radio/tags failed: HTTP 400.\n"
     )
-    assert picks(session) == []
+    assert picked_dates(session) == [TODAY]
+    assert len(listenbrainz.searches) == 11
+
+
+def test_a_date_filled_by_another_run_is_skipped(
+    pick_daily, listenbrainz, session, save_pick
+):
+    def find_while_another_run_fills_tomorrow():
+        if len(listenbrainz.searches) == 2:
+            save_pick(NEXT_4_DAYS[1])
+        return listenbrainz.a_new_song()
+
+    listenbrainz.find = find_while_another_run_fills_tomorrow
+
+    result = pick_daily()
+
+    assert (result.exit_code, result.stderr) == (0, "")
+    assert result.stdout.splitlines()[1] == (
+        "2026-12-31: already filled by another run."
+    )
+    assert picked_dates(session) == NEXT_4_DAYS
+    # "Title 2" was found for tomorrow, and must stay available for later.
+    titles = session.scalars(select(Song.title)).all()
+    assert sorted(titles) == ["Saved for 2026-12-31", "Title 1", "Title 3", "Title 4"]
+
+
+@pytest.mark.parametrize(
+    "taken",
+    [
+        {"title": "Title 1 (Live)"},
+        {"mbid": "00000000-0000-4000-8000-000000000001"},
+    ],
+)
+def test_a_song_just_used_by_another_run_is_passed_over(
+    pick_daily, listenbrainz, session, save_pick, taken
+):
+    another_day = TODAY + timedelta(20)
+
+    def find_while_another_run_uses_the_song():
+        if len(listenbrainz.searches) == 1:
+            save_pick(another_day, **taken)
+            return listenbrainz.a_new_song()
+        # The same Song again, beside a new one.
+        first = ("00000000-0000-4000-8000-000000000001", "Title 1")
+        return [first, *listenbrainz.a_new_song()]
+
+    listenbrainz.find = find_while_another_run_uses_the_song
+
+    result = pick_daily("--days", "1")
+
+    assert (result.exit_code, result.stderr) == (0, "")
+    assert picked_dates(session) == [TODAY, another_day]
+    assert picks(session)[0].song.title == "Title 2"
 
 
 def test_searches_use_the_token_and_stay_a_second_apart(
