@@ -46,13 +46,15 @@ def test_genres_and_labels_have_equal_chances():
 
     genres = Counter(genre for genre, _ in drawn)
     assert min(genres.values()) > 200 and max(genres.values()) < 400
-    blocked = {"Classical", "Gospel", "Afrobeat", "UK Garage"}
+    blocked = {"Classical", "Opera", "Gospel", "Afrobeat", "UK Garage"}
     labels = Counter(label for genre, label in drawn if genre not in blocked)
     assert labels.keys() == {"Popular", "Moderate", "Niche"}
     assert max(labels.values()) - min(labels.values()) < 600
 
 
-@pytest.mark.parametrize("genre", ["Classical", "Gospel", "Afrobeat", "UK Garage"])
+@pytest.mark.parametrize(
+    "genre", ["Classical", "Opera", "Gospel", "Afrobeat", "UK Garage"]
+)
 def test_blocked_pairs_are_never_drawn(genre):
     assert {label for drawn, label in draws() if drawn == genre} == {
         "Moderate",

@@ -57,6 +57,7 @@ LABELS = {
 # listed, as another is tried instead.
 BLOCKED = {
     ("Classical", "Popular"),
+    ("Opera", "Popular"),
     ("Gospel", "Popular"),
     ("Afrobeat", "Popular"),
     ("UK Garage", "Popular"),
