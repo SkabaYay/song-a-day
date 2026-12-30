@@ -36,11 +36,11 @@ A public website that shows everyone the same song each day, with its genre and 
 
 ### Daily pick
 - **R1** Exactly one song per UTC date, the same for every visitor.
-- **R2** Genre comes from a curated list of about 20, not repeating within 7 days. Popularity label is chosen at random.
+- **R2** Genre comes from a large curated list (101 to start), easy to extend. Each has an equal chance, but can't be used if it appears on any of the 7 days before or after the date. Popularity label is chosen at random. A few genre and label pairs that give wrong results are blocked.
 - **R3** A song is never reused. The same title by the same artist counts as the same song, even as a different recording. Artists may repeat at any time.
-- **R4** Today and the next 3 days are kept filled. Running the job again adds nothing extra.
-- **R5** If no song qualifies, try another genre/label, up to 10 times, then fail with an error the scheduler reports.
-- **R6** The owner can replace the pick for a date with one command.
+- **R4** Today and the next 3 days are kept filled. Running the job again adds nothing extra. Missed past dates are not filled in later.
+- **R5** If no song qualifies or the music service fails, try another genre/label, up to 10 times per date, then stop with an error the scheduler reports. Dates already filled are kept.
+- **R6** The owner can replace the pick for today or a later date with one command. The new pick gets a fresh genre and label. If none is found, the old pick stays.
 
 ### Page
 - **R7** Show date, cover, title, artist, album, year, genre, popularity label and listener count. Call these "ListenBrainz listeners", since they are not worldwide figures.
@@ -69,7 +69,7 @@ Scheduler (daily) -> flask pick-daily -> ListenBrainz (song, genre, listeners)
 - **Frontend:** React with Vite, plain JavaScript and CSS, Vitest. Flask serves the built files, so there is one site to deploy.
 - **Database:** Postgres for local, test and production. Connections come from `DATABASE_URL` / `TEST_DATABASE_URL` in an uncommitted `.env`. Tests refuse any database whose name doesn't end in `_test`.
 - **Boundaries:** selection rules contain no network code. Each music source sits in its own module so it can be replaced.
-- **Commands:** `flask pick-daily`, `flask replace-pick DATE`.
+- **Commands:** `flask pick-daily` (optional `--days N`, counting today, default 4), `flask replace-pick DATE`.
 
 **Data**
 - `songs`: `recording_mbid` (unique), matching key (unique, from the normalised title and artist, enforces R3), title, artist, album, year, cover release ID, Apple URL, clip URL, explicit flag.
@@ -91,7 +91,7 @@ No token was needed in testing. Docs and a MetaBrainz post suggest some endpoint
 2. `POST /1/popularity/recording` with `{"recording_mbids": [...]}` returns `total_listen_count` and `total_user_count`. Either can be null; reject nulls.
 3. `POST /1/metadata/recording/` with `{"recording_mbids": [...], "inc": "artist release"}` returns, keyed by ID: `recording.name`, `recording.length` (ms), `artist.name`, `release.name`, `release.year`, `release.caa_release_mbid`. Recordings with no metadata are left out. The `GET` version would need a very long URL for hundreds of IDs.
 
-**The popularity scale is inverted.** `percent` near 0 is the MOST popular and near 100 the least, although the docs imply the reverse. Jazz at 0-20 returned songs with about 9,000-89,000 listeners; at 80-100, under 250 or null. Always assign the label from `total_user_count`.
+**The popularity scale is inverted.** `percent` near 0 is the MOST popular and near 100 the least, although the docs imply the reverse. Jazz at 0-20 returned songs with about 9,000-89,000 listeners; at 80-100, under 250 or null. The ranges only narrow the search: many results fall outside the drawn label's listener range and are discarded. Always check the label against `total_user_count`.
 
 | Label | Query range | `total_user_count` |
 |---|---|---|
@@ -122,7 +122,7 @@ Ruled out: Last.fm and Deezer (non-commercial terms) and Spotify's API (restrict
 ## 9. Acceptance checks
 
 - On an empty database, `pick-daily` creates 4 picks; a second run adds none.
-- 30 generated picks, read by the owner: no repeated songs, believable labels, sensible genres.
+- 30 picks generated locally with `pick-daily --days 30`, read by the owner: no repeated songs, believable labels, sensible genres.
 - With music services blocked, the page still loads. With today's pick deleted, the previous one appears under its own date.
 - The API never returns a future pick.
 - With `CLIPS_ENABLED=false`, the clip button and iTunes credit disappear.
@@ -145,4 +145,4 @@ Ruled out: Last.fm and Deezer (non-commercial terms) and Spotify's API (restrict
 
 Current defaults, open to change: UTC midnight rollover, listener thresholds, showing the listener count, allowing explicit songs with a label, 7-day genre gap, 3-day buffer.
 
-**Still open:** the genre list, visual design, hosting provider, and domain name. None blocks the build; the genre list and visual design get settled along the way.
+**Still open:** visual design, hosting provider, and domain name. None blocks the build; the visual design gets settled along the way.
