@@ -3,7 +3,7 @@ from pathlib import Path
 from flask import Flask
 from flask_migrate import Migrate
 
-from songaday.commands import pick_daily
+from songaday.commands import pick_daily, replace_pick
 from songaday.models import db
 from songaday.settings import database_url, optional_setting, read_settings
 
@@ -25,4 +25,5 @@ def create_app(overrides=None):
     db.init_app(app)
     migrate.init_app(app, db)
     app.cli.add_command(pick_daily)
+    app.cli.add_command(replace_pick)
     return app

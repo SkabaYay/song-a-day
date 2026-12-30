@@ -1,9 +1,10 @@
 import json
 from datetime import UTC, date, datetime, timedelta, timezone
+from functools import partial
 from urllib.parse import parse_qs, urlsplit
 
 import pytest
-from sqlalchemy import select
+from sqlalchemy import select, update
 
 from songaday import commands, picker
 from songaday.models import DailyPick, Song
@@ -106,15 +107,24 @@ def listenbrainz(http):
 
 
 @pytest.fixture
-def pick_daily(migrated_app, session):
-    def pick_daily(*options, **settings):
-        runner = migrated_app.test_cli_runner(**settings)
-        result = runner.invoke(args=["pick-daily", *options])
+def run(migrated_app, session):
+    def run(*args, **settings):
+        result = migrated_app.test_cli_runner(**settings).invoke(args=args)
         # Forget what was saved, so that reading it back asks Postgres.
         session.expunge_all()
         return result
 
-    return pick_daily
+    return run
+
+
+@pytest.fixture
+def pick_daily(run):
+    return partial(run, "pick-daily")
+
+
+@pytest.fixture
+def replace_pick(run):
+    return partial(run, "replace-pick")
 
 
 @pytest.fixture
@@ -467,3 +477,135 @@ def test_an_unusable_token_is_reported_without_a_traceback(
     assert result.stderr == (
         "Error: The ListenBrainz token contains characters that can't be sent.\n"
     )
+
+
+@pytest.mark.parametrize("day", [TODAY, TODAY + timedelta(3)])
+def test_a_pick_for_today_or_later_can_be_replaced(
+    replace_pick, listenbrainz, session, save_pick, day
+):
+    save_pick(day)
+
+    result = replace_pick(str(day))
+
+    assert (result.exit_code, result.stderr) == (0, "")
+    pick = picks(session)[0]
+    assert picked_dates(session) == [day]
+    assert pick.song.title == "Title 1"
+    assert [(pick.genre.lower(), pick.popularity_label)] == listenbrainz.searches
+    assert result.stdout.splitlines() == [
+        f"Old: {day}: Saved for {day} by Artist (A genre, Niche, 300 listeners)",
+        f"New: {day}: Title 1 by Artist "
+        f"({pick.genre}, {pick.popularity_label}, {pick.listener_count:,} listeners)",
+    ]
+
+
+def test_only_the_dates_own_genre_may_be_drawn_again(
+    replace_pick, listenbrainz, session, save_pick, monkeypatch
+):
+    monkeypatch.setattr(picker, "GENRES", picker.GENRES[:8])
+    for days, genre in zip((-7, -3, -1, 0, 1, 2, 5, 7), picker.GENRES):
+        save_pick(TODAY + timedelta(days), genre)
+
+    replace_pick(str(TODAY))
+
+    pick = session.scalars(select(DailyPick).filter_by(date=TODAY)).one()
+    assert (pick.song.title, pick.genre) == ("Title 1", picker.GENRES[3])
+
+
+def test_a_replaced_song_is_never_picked_again(
+    pick_daily, replace_pick, listenbrainz, session, save_pick
+):
+    save_pick(TODAY, title="A bad song")
+    replace_pick(str(TODAY))
+    listenbrainz.find = lambda: [
+        ("00000000-0000-4000-8000-000000999999", "A Bad Song (Live)")
+    ]
+
+    for result in (pick_daily(), replace_pick(str(TODAY))):
+        assert result.exit_code == 1
+        assert "Searches with no usable Song: 10." in result.stderr
+
+    assert [pick.song.title for pick in picks(session)] == ["Title 1"]
+
+
+@pytest.mark.parametrize(
+    ("day", "problem"),
+    [
+        ("2026-12-29", "2026-12-29 is in the past"),
+        ("2026-12-31", "no pick for 2026-12-31"),
+        ("2026-02-30", "2026-02-30"),
+        ("tomorrow", "tomorrow"),
+    ],
+)
+def test_a_date_that_cannot_be_replaced_is_refused(
+    replace_pick, listenbrainz, session, save_pick, day, problem
+):
+    save_pick(date(2026, 12, 29))
+    save_pick(TODAY)
+
+    result = replace_pick(day)
+
+    assert result.exit_code != 0
+    assert problem in result.stderr
+    assert result.stdout == ""
+    assert [pick.song.title for pick in picks(session)] == [
+        "Saved for 2026-12-29",
+        "Saved for 2026-12-30",
+    ]
+    assert listenbrainz.searches == []
+
+
+def test_the_old_pick_stays_if_no_replacement_is_found(
+    replace_pick, listenbrainz, session, save_pick
+):
+    save_pick(TODAY)
+
+    def find_while_another_run_uses_the_song():
+        if len(listenbrainz.searches) == 1:
+            save_pick(TODAY + timedelta(20), title="Title 1")
+            return listenbrainz.a_new_song()
+        return []
+
+    # The first Song is refused when saved, the next search fails and the rest
+    # find nothing.
+    listenbrainz.find = find_while_another_run_uses_the_song
+    listenbrainz.fails = lambda: len(listenbrainz.searches) == 2
+
+    result = replace_pick(str(TODAY))
+
+    assert result.exit_code == 1
+    assert result.stdout == ""
+    assert "after 10 tries. Service failures: 1." in result.stderr
+    pick = picks(session)[0]
+    assert pick.song.title == "Saved for 2026-12-30"
+    assert (pick.genre, pick.popularity_label, pick.listener_count) == (
+        "A genre",
+        "Niche",
+        300,
+    )
+
+
+def test_overlapping_replacements_do_not_mix_their_details(
+    replace_pick, listenbrainz, session, save_pick, monkeypatch
+):
+    # With 12 pairs to draw from, 10 tries are sure to include a "Niche" one.
+    monkeypatch.setattr(picker, "GENRES", picker.GENRES[:4])
+    save_pick(TODAY)
+
+    def find_a_niche_song_while_another_run_replaces_the_pick():
+        if listenbrainz.searches[-1][1] != "Niche":
+            return []
+        # The command's session doesn't notice this, as with a separate run.
+        session.execute(
+            update(DailyPick).values(popularity_label="Popular", listener_count=50_000),
+            execution_options={"synchronize_session": False},
+        )
+        return listenbrainz.a_new_song()
+
+    listenbrainz.find = find_a_niche_song_while_another_run_replaces_the_pick
+
+    replace_pick(str(TODAY))
+
+    pick = picks(session)[0]
+    assert pick.song.title.startswith("Title ")
+    assert (pick.popularity_label, pick.listener_count) == ("Niche", 1_000)

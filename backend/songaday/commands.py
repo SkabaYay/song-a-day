@@ -48,13 +48,39 @@ def pick_daily(days):
     if not missing:
         click.echo("Every date is already filled.")
         return
-    try:
-        client = ListenBrainzClient(current_app.config["LISTENBRAINZ_TOKEN"])
-    except MusicSourceError as error:
-        raise click.ClickException(str(error)) from None
+    client = _listenbrainz()
     rng = Random()
     for day in missing:
-        click.echo(_fill(day, client, rng))
+        pick = _save_new_pick(day, client, rng)
+        click.echo(_describe(pick) if pick else f"{day}: already filled by another run.")
+
+
+@click.command("replace-pick")
+@click.argument("day", metavar="DATE", type=click.DateTime(["%Y-%m-%d"]))
+@with_appcontext
+def replace_pick(day):
+    """Choose a different song for DATE, which can be today or later, in UTC.
+
+    The old song is never picked again. It stays if no other can be found.
+    """
+    _allow_any_title()
+    day = day.date()
+    if day < datetime.now(UTC).date():
+        raise click.ClickException(f"{day} is in the past, so its pick can't change.")
+    pick = _pick_for(day)
+    if not pick:
+        raise click.ClickException(f"There is no pick for {day} to replace.")
+    old = _describe(pick)
+    pick = _save_new_pick(day, _listenbrainz(), Random(), replacing=True)
+    click.echo(f"Old: {old}")
+    click.echo(f"New: {_describe(pick)}")
+
+
+def _listenbrainz():
+    try:
+        return ListenBrainzClient(current_app.config["LISTENBRAINZ_TOKEN"])
+    except MusicSourceError as error:
+        raise click.ClickException(str(error)) from None
 
 
 def _allow_any_title():
@@ -62,11 +88,21 @@ def _allow_any_title():
     sys.stdout.reconfigure(errors="replace")
 
 
-def _fill(day, client, rng):
-    """Save a Daily Pick for a date, and return a line saying what happened."""
+def _pick_for(day):
+    return db.session.scalar(select(DailyPick).filter_by(date=day))
+
+
+def _save_new_pick(day, client, rng, replacing=False):
+    """Choose, save and return the Daily Pick for a date.
+
+    Unless replacing, returns None if another run fills the date first.
+    """
     tried = set()
     failures = []
-    while not _is_filled(day):
+    while True:
+        saved = _pick_for(day)
+        if saved and not replacing:
+            return None
         if len(tried) == TRIES:
             raise click.ClickException(_describe_failure(day, failures))
         try:
@@ -76,7 +112,13 @@ def _fill(day, client, rng):
             continue
         if not details:
             continue
-        pick = DailyPick(date=day, **details)
+        if saved:
+            # Another run may have replaced it during the search. Only details that
+            # differ are written, so compare with what is there now.
+            db.session.refresh(saved, with_for_update=True)
+        pick = saved or DailyPick(date=day)
+        for name, value in details.items():
+            setattr(pick, name, value)
         db.session.add(pick)
         try:
             db.session.commit()
@@ -86,12 +128,7 @@ def _fill(day, client, rng):
             if error.orig.diag.constraint_name not in TAKEN:
                 raise
         else:
-            return _describe(pick)
-    return f"{day}: already filled by another run."
-
-
-def _is_filled(day):
-    return db.session.scalar(select(DailyPick.id).filter_by(date=day)) is not None
+            return pick
 
 
 def _find_pick_details(day, tried, client, rng):
