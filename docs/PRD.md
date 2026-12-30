@@ -76,7 +76,7 @@ Scheduler (daily) -> flask pick-daily -> ListenBrainz (song, genre, listeners)
 - `daily_picks`: `date` (unique), `song_id` (unique), genre, popularity label, listener count.
 - Later: `users`, and `ratings` (user + daily pick unique, 1-5 stars).
 
-**API:** `GET /api/today` returns the pick, or 503 when there are none.
+**API:** `GET /api/today` returns today's pick, or the latest earlier one, as one flat JSON object. Unknown details are `null`, as is the clip when `CLIPS_ENABLED=false`. It returns 503 when there are none, and is never cached. The page builds the search links itself.
 
 **Approaches considered:** Django (login and admin built in), Next.js (one language, leaves Python unused), static site plus script (cheapest, but ratings mean a rebuild). React + Flask was chosen for familiarity; login and admin tools must be added by hand later.
 

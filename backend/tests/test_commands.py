@@ -1,5 +1,5 @@
 import json
-from datetime import UTC, date, datetime, timedelta, timezone
+from datetime import date, timedelta
 from functools import partial
 from urllib.parse import parse_qs, urlsplit
 
@@ -9,7 +9,7 @@ from sqlalchemy import select, update
 from songaday import commands, picker
 from songaday.models import DailyPick, Song
 
-pytestmark = pytest.mark.usefixtures("clock")
+pytestmark = pytest.mark.usefixtures("clock", "now")
 
 API = "https://api.listenbrainz.org/1"
 TODAY = date(2026, 12, 30)
@@ -21,26 +21,6 @@ SEARCHES = {
     ("10", "50"): ("Moderate", 10_000),
     ("50", "90"): ("Niche", 1_000),
 }
-
-
-class FakeDatetime:
-    """Stands in for the datetime class, shortly before midnight in UTC."""
-
-    def __init__(self):
-        self.time = datetime(2026, 12, 30, 23, 59, tzinfo=UTC)
-
-    def now(self, tz=None):
-        if tz:
-            return self.time.astimezone(tz)
-        # Without a time zone, Python gives the computer's local time.
-        return self.time.astimezone(timezone(timedelta(hours=9))).replace(tzinfo=None)
-
-
-@pytest.fixture(autouse=True)
-def now(monkeypatch):
-    now = FakeDatetime()
-    monkeypatch.setattr(commands, "datetime", now)
-    return now
 
 
 class FakeListenBrainz:

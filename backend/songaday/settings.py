@@ -22,6 +22,16 @@ def optional_setting(settings, name):
     return (settings.get(name) or "").strip() or None
 
 
+def enabled_unless_false(settings, name):
+    """Return whether the named setting is on, which it is if missing or blank."""
+    value = settings.get(name)
+    text = "" if value is None else str(value).strip().lower()
+    if text not in ("", "true", "false"):
+        # A mistyped "false" must not leave the setting on.
+        raise SettingsError(f"{name} must be true or false, not {value!r}.")
+    return text != "false"
+
+
 def database_url(settings, name):
     """Return the named setting as a URL that uses psycopg 3."""
     url = settings.get(name)

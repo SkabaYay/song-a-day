@@ -81,3 +81,37 @@ def test_listenbrainz_token_is_optional(monkeypatch):
     app = create_app({"DATABASE_URL": "postgresql://u:p@localhost/songs"})
 
     assert app.config["LISTENBRAINZ_TOKEN"] is None
+
+
+@pytest.mark.parametrize("blank", ["", "  ", None])
+def test_clips_are_on_when_the_setting_is_blank(blank):
+    assert create_app({"CLIPS_ENABLED": blank}).config["CLIPS_ENABLED"] is True
+
+
+def test_clips_are_on_when_the_setting_is_missing(monkeypatch):
+    monkeypatch.setattr("songaday.read_settings", dict)
+
+    app = create_app({"DATABASE_URL": "postgresql://u:p@localhost/songs"})
+
+    assert app.config["CLIPS_ENABLED"] is True
+
+
+@pytest.mark.parametrize(
+    ("value", "enabled"),
+    [("true", True), ("TRUE", True), ("false", False), (" False ", False)],
+)
+def test_clips_are_turned_on_or_off_from_the_environment(monkeypatch, value, enabled):
+    monkeypatch.setenv("CLIPS_ENABLED", value)
+
+    assert create_app().config["CLIPS_ENABLED"] is enabled
+
+
+@pytest.mark.parametrize("enabled", [True, False])
+def test_clips_setting_can_be_overridden_with_a_boolean(enabled):
+    assert create_app({"CLIPS_ENABLED": enabled}).config["CLIPS_ENABLED"] is enabled
+
+
+@pytest.mark.parametrize("value", ["flase", "0", "no"])
+def test_any_other_clips_setting_stops_the_app(value):
+    with pytest.raises(RuntimeError, match="CLIPS_ENABLED must be true or false"):
+        create_app({"CLIPS_ENABLED": value})
