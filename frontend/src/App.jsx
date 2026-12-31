@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 // A Daily Pick belongs to a UTC date, whatever the Visitor's own time zone.
 const DATE_FORMAT = new Intl.DateTimeFormat("en-GB", {
@@ -8,6 +8,7 @@ const DATE_FORMAT = new Intl.DateTimeFormat("en-GB", {
   timeZone: "UTC",
 });
 
+const EARLIER_NOTE = "Today’s song isn’t ready yet. Here’s the latest one.";
 const LOADING = { title: "Loading today’s song" };
 const NO_PICKS = {
   title: "No song yet",
@@ -18,6 +19,10 @@ const FAILED = {
   text: "Please try again.",
   canRetry: true,
 };
+
+// A retry can fail at once, so it shows as loading for at least this long, in
+// milliseconds. Otherwise nothing would seem to happen.
+const RETRY_DELAY = 500;
 
 // Like the API's dates, "2026-12-30". These sort in date order as text.
 function utcToday() {
@@ -40,27 +45,31 @@ async function askForToday() {
   return { message: FAILED };
 }
 
-function startLoading() {
-  return { message: LOADING, askedOn: utcToday() };
-}
-
 export default function App() {
-  // What the page shows, and the UTC date when it asked for it.
-  const [{ pick, message, askedOn }, setAnswer] = useState(startLoading);
+  // What the page shows, with the number of the request that it came from and
+  // the UTC date when that was made.
+  const [{ pick, message, askedOn }, setShown] = useState(() => ({
+    message: LOADING,
+    askedOn: utcToday(),
+    request: 0,
+  }));
+  const requests = useRef(0);
 
   async function load() {
-    const askedOn = utcToday();
+    const request = ++requests.current;
+    const date = utcToday();
     const answer = await askForToday();
-    setAnswer((shown) => {
-      const isOutOfDate = askedOn < shown.askedOn;
-      const wouldLoseSong = shown.pick && !answer.pick;
-      return isOutOfDate || wouldLoseSong ? shown : { ...answer, askedOn };
+    setShown((shown) => {
+      // Only a newer Daily Pick may replace a Song that is already showing.
+      const keepsSong = shown.pick && (!answer.pick || request < shown.request);
+      return keepsSong ? shown : { ...answer, askedOn: date, request };
     });
   }
 
   function retry() {
-    setAnswer(startLoading());
-    load();
+    // Keep the button, so that a keyboard user doesn't lose their place.
+    setShown((shown) => ({ ...shown, message: { ...LOADING, canRetry: true } }));
+    setTimeout(load, RETRY_DELAY);
   }
 
   useEffect(() => {
@@ -68,7 +77,7 @@ export default function App() {
   }, []);
 
   useEffect(() => {
-    // Only on returning to the tab, so the Song never changes under a Visitor.
+    // Ask only on returning to the tab, never while a Visitor is looking at it.
     function refreshAfterMidnight() {
       if (document.visibilityState === "visible" && utcToday() !== askedOn) {
         load();
@@ -78,6 +87,8 @@ export default function App() {
     return () =>
       document.removeEventListener("visibilitychange", refreshAfterMidnight);
   }, [askedOn]);
+
+  const isEarlier = pick && pick.date < askedOn;
 
   return (
     <>
@@ -91,11 +102,14 @@ export default function App() {
       </header>
       {/* Screen readers announce changes to this, so it must always be here. */}
       <p role="status" className="visually-hidden">
-        {pick ? `${pick.title} by ${pick.artist}` : message.title}
+        {isEarlier && `${EARLIER_NOTE} `}
+        {pick
+          ? `${pick.title} by ${pick.artist}`
+          : [message.title, message.text].filter(Boolean).join(". ")}
       </p>
       <main>
         {pick ? (
-          <DailyPick pick={pick} isEarlier={pick.date < askedOn} />
+          <DailyPick pick={pick} isEarlier={isEarlier} />
         ) : (
           <Message {...message} onRetry={retry} />
         )}
@@ -130,11 +144,7 @@ function DailyPick({ pick, isEarlier }) {
       {/* The key gives a new cover a fresh start if the last one failed. */}
       <Cover key={pick.cover_url} address={pick.cover_url} album={pick.album} />
       <div className="details">
-        {isEarlier && (
-          <p className="note">
-            Today’s song isn’t ready yet. Here’s the latest one.
-          </p>
-        )}
+        {isEarlier && <p className="note">{EARLIER_NOTE}</p>}
         <div>
           <h1>{pick.title}</h1>
           <p className="artist">

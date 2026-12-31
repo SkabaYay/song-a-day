@@ -52,6 +52,10 @@ function prepareNoConnection() {
   vi.stubGlobal("fetch", () => Promise.reject(new TypeError("Failed to fetch")));
 }
 
+function prepareNoAnswer() {
+  vi.stubGlobal("fetch", () => new Promise(() => {}));
+}
+
 function findTitle(title) {
   return screen.findByRole("heading", { level: 1, name: title });
 }
@@ -244,7 +248,7 @@ test("shows a placeholder when the cover fails to load", async () => {
   expectPlaceholder();
 });
 
-function expectNoSong() {
+function expectMessageScreen() {
   expect(screen.queryByRole("term")).not.toBeInTheDocument();
   expect(screen.queryByText("Listen to the full song")).not.toBeInTheDocument();
   expectPlaceholder();
@@ -252,12 +256,12 @@ function expectNoSong() {
 }
 
 test("says that it is loading until the first answer comes", async () => {
-  vi.stubGlobal("fetch", () => new Promise(() => {}));
+  prepareNoAnswer();
 
   render(<App />);
 
-  expect(await findTitle("Loading today\u2019s song")).toBeVisible();
-  expectNoSong();
+  expect(await findTitle("Loading today’s song")).toBeVisible();
+  expectMessageScreen();
 });
 
 test("says when nothing has been picked yet", async () => {
@@ -270,7 +274,7 @@ test("says when nothing has been picked yet", async () => {
     screen.getByText("The first one is on its way, so check back soon."),
   ).toBeVisible();
   expect(screen.queryByRole("button")).not.toBeInTheDocument();
-  expectNoSong();
+  expectMessageScreen();
 });
 
 test.each([
@@ -279,8 +283,8 @@ test.each([
 ])("offers to try again when %s", async (_, prepareFailure) => {
   prepareFailure();
   render(<App />);
-  expect(await findTitle("We couldn\u2019t load today\u2019s song")).toBeVisible();
-  expectNoSong();
+  expect(await findTitle("We couldn’t load today’s song")).toBeVisible();
+  expectMessageScreen();
 
   prepareAnswer(PICK);
   fireEvent.click(screen.getByRole("button", { name: "Try again" }));
@@ -354,7 +358,7 @@ test("shows the new Daily Pick on returning after midnight UTC", async () => {
 test("keeps showing the old Song while asking for the new one", async () => {
   await openPage();
 
-  vi.stubGlobal("fetch", () => new Promise(() => {}));
+  prepareNoAnswer();
   leaveAndReturnAt("2026-12-31T00:00:01Z");
   await settle();
 
@@ -374,7 +378,7 @@ test("asks for nothing on returning on the same UTC date", async () => {
   expect(fetch).not.toHaveBeenCalled();
 });
 
-test("asks only once after each midnight", async () => {
+test("asks only once after midnight", async () => {
   await openPage();
   const fetch = prepareAnswer(NEXT_PICK);
 
@@ -430,6 +434,30 @@ test("replaces a message on returning after midnight UTC", async () => {
   expect(await findTitle("Lithium")).toBeVisible();
 });
 
+test("shows a late Daily Pick when a newer request has failed", async () => {
+  let answerLate;
+  vi.stubGlobal("fetch", () => new Promise((resolve) => (answerLate = resolve)));
+  render(<App />);
+  await findTitle("Loading today’s song");
+
+  prepareNoConnection();
+  leaveAndReturnAt("2026-12-31T00:00:01Z");
+  await findTitle("We couldn’t load today’s song");
+  answerLate(new Response(JSON.stringify(PICK)));
+
+  expect(await findTitle("Glory Box")).toBeVisible();
+});
+
+test("still updates after a clock that was ahead is corrected", async () => {
+  setClock("2027-01-30T12:00:00Z");
+  await openPage();
+
+  prepareAnswer(NEXT_PICK);
+  leaveAndReturnAt("2026-12-31T12:00:00Z");
+
+  expect(await findTitle("Lithium")).toBeVisible();
+});
+
 test("ignores an old answer that arrives after a newer one", async () => {
   let answerLate;
   vi.stubGlobal("fetch", () => new Promise((resolve) => (answerLate = resolve)));
@@ -452,7 +480,9 @@ test("tells screen readers about each change", async () => {
   const status = screen.getByRole("status");
   expect(status).toHaveTextContent("Loading today’s song");
   await waitFor(() =>
-    expect(status).toHaveTextContent("We couldn’t load today’s song"),
+    expect(status).toHaveTextContent(
+      "We couldn’t load today’s song. Please try again.",
+    ),
   );
 
   prepareAnswer(PICK);
@@ -475,7 +505,7 @@ test.each([
   [
     "the loading message",
     "Loading today’s song",
-    () => vi.stubGlobal("fetch", () => new Promise(() => {})),
+    prepareNoAnswer,
   ],
   ["the no picks message", "No song yet", () => prepareAnswer(NO_PICKS, 503)],
   [
@@ -499,4 +529,35 @@ test.each([
 
   expect(results.passes).not.toHaveLength(0);
   expect(results.violations).toEqual([]);
+});
+
+test("tells screen readers when the Daily Pick is an earlier one", async () => {
+  await openPage();
+
+  // Today's isn't ready, so the API gives the same one again.
+  leaveAndReturnAt("2026-12-31T00:00:01Z");
+
+  await waitFor(() =>
+    expect(screen.getByRole("status")).toHaveTextContent(
+      `${NOTE} Glory Box by Portishead`,
+    ),
+  );
+});
+
+test("shows and announces a retry that fails at once, and keeps focus", async () => {
+  prepareNoConnection();
+  render(<App />);
+  await findTitle("We couldn’t load today’s song");
+  const button = screen.getByRole("button", { name: "Try again" });
+  button.focus();
+
+  fireEvent.click(button);
+  await settle();
+
+  expect(await findTitle("Loading today’s song")).toBeVisible();
+  expect(screen.getByRole("status")).toHaveTextContent("Loading today’s song");
+  expect(button).toHaveFocus();
+
+  expect(await findTitle("We couldn’t load today’s song")).toBeVisible();
+  expect(button).toHaveFocus();
 });
