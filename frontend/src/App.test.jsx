@@ -1,4 +1,4 @@
-import { act, render, screen, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import axe from "axe-core";
 import { expect, test, vi } from "vitest";
 
@@ -142,8 +142,11 @@ test("credits the sources when there is no Daily Pick", async () => {
   expect(screen.queryByRole("heading", { level: 1 })).not.toBeInTheDocument();
 });
 
-test("passes the automated accessibility check", async () => {
-  await openPage({ explicit: true });
+test.each([
+  ["a cover", PICK],
+  ["a placeholder", { cover_url: null }],
+])("passes the automated accessibility check with %s", async (_, details) => {
+  await openPage({ ...details, explicit: true });
   // The language and title come from the file the page is built from.
   const index = new DOMParser().parseFromString(indexHtml, "text/html");
   document.documentElement.lang = index.documentElement.lang;
@@ -156,4 +159,93 @@ test("passes the automated accessibility check", async () => {
 
   expect(results.passes).not.toHaveLength(0);
   expect(results.violations).toEqual([]);
+});
+
+function listeningLinks() {
+  const section = screen.getByRole("region", { name: "Listen to the full song" });
+  return within(section).getAllByRole("link");
+}
+
+test("links to the full Song, going straight to it on Apple Music", async () => {
+  await openPage({ apple_url: "https://music.apple.com/song/1" });
+
+  const links = listeningLinks().map((link) => [link.textContent, link.href]);
+
+  expect(links).toEqual([
+    ["Spotify", "https://open.spotify.com/search/Portishead%20Glory%20Box"],
+    [
+      "YouTube",
+      "https://www.youtube.com/results?search_query=Portishead%20Glory%20Box",
+    ],
+    ["Apple Music", "https://music.apple.com/song/1"],
+  ]);
+});
+
+test("searches Apple Music when there is no matched Song", async () => {
+  await openPage({ apple_url: null });
+
+  expect(screen.getByRole("link", { name: "Apple Music" })).toHaveAttribute(
+    "href",
+    "https://music.apple.com/search?term=Portishead%20Glory%20Box",
+  );
+});
+
+test("searches for the whole of an awkward title", async () => {
+  await openPage({
+    artist: "AC/DC & Beyoncé",
+    title: "What? 100% #1 + You're",
+    apple_url: null,
+  });
+
+  const [spotify, youtube, apple] = listeningLinks().map((link) => new URL(link.href));
+
+  const search = "AC/DC & Beyoncé What? 100% #1 + You're";
+  expect(decodeURIComponent(spotify.pathname)).toBe(`/search/${search}`);
+  expect(spotify.pathname.split("/")).toHaveLength(3);
+  expect(youtube.searchParams.get("search_query")).toBe(search);
+  expect(apple.searchParams.get("term")).toBe(search);
+  expect([spotify.hash, youtube.hash, apple.hash]).toEqual(["", "", ""]);
+});
+
+test("opens links in the same tab", async () => {
+  await openPage();
+
+  for (const link of screen.getAllByRole("link")) {
+    expect(link).not.toHaveAttribute("target");
+  }
+});
+
+test("shows the cover with a description", async () => {
+  await openPage();
+
+  const cover = screen.getByRole("img", { name: "Cover of Dummy" });
+
+  expect(cover).toHaveAttribute("src", PICK.cover_url);
+  expect(screen.queryByTestId("placeholder")).not.toBeInTheDocument();
+});
+
+test("describes the cover of an unknown album", async () => {
+  await openPage({ album: null });
+
+  expect(screen.getByRole("img", { name: "Album cover" })).toBeVisible();
+});
+
+function expectPlaceholder() {
+  expect(screen.getByTestId("placeholder")).toBeVisible();
+  // Screen readers aren't told of a cover, because there isn't one.
+  expect(screen.queryByRole("img")).not.toBeInTheDocument();
+}
+
+test("shows a placeholder when there is no cover", async () => {
+  await openPage({ cover_url: null });
+
+  expectPlaceholder();
+});
+
+test("shows a placeholder when the cover fails to load", async () => {
+  await openPage();
+
+  fireEvent.error(screen.getByRole("img"));
+
+  expectPlaceholder();
 });

@@ -145,4 +145,4 @@ Ruled out: Last.fm and Deezer (non-commercial terms) and Spotify's API (restrict
 
 Current defaults, open to change: UTC midnight rollover, listener thresholds, hiding the listener count, allowing explicit songs with a label, 7-day genre gap, 3-day buffer.
 
-**Still open:** visual design, hosting provider, and domain name. None blocks the build; the visual design gets settled along the way.
+**Still open:** hosting provider and domain name. Neither blocks the build.

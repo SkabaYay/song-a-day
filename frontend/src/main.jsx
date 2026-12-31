@@ -1,3 +1,4 @@
+import "@fontsource-variable/schibsted-grotesk";
 import "./App.css";
 
 import { StrictMode } from "react";

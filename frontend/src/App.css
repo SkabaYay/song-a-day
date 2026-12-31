@@ -1,8 +1,206 @@
+/* Every colour shares one hue, with its own fixed lightness and strength. A
+   strength of 0 makes the whole page grey, and 1 gives the full, muted colour. */
+:root {
+  --hue: 0;
+  --strength: 0;
+
+  --background: oklch(0.23 calc(0.028 * var(--strength)) var(--hue));
+  --button: oklch(0.28 calc(0.032 * var(--strength)) var(--hue));
+  --highlight: oklch(0.33 calc(0.04 * var(--strength)) var(--hue));
+  --line: oklch(0.35 calc(0.035 * var(--strength)) var(--hue));
+  --outline: oklch(0.48 calc(0.045 * var(--strength)) var(--hue));
+  --quiet: oklch(0.77 calc(0.03 * var(--strength)) var(--hue));
+  --link: oklch(0.84 calc(0.085 * var(--strength)) var(--hue));
+  --text: oklch(0.95 calc(0.01 * var(--strength)) var(--hue));
+
+  color-scheme: dark;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+body,
+h1,
+h2,
+p,
+dl,
+dd,
+ul {
+  margin: 0;
+  padding: 0;
+}
+
 body {
-  max-width: 40rem;
-  margin: 0 auto;
-  padding: 1rem;
-  font-family: system-ui, sans-serif;
+  background: var(--background);
+  color: var(--text);
+  font-family: "Schibsted Grotesk Variable", system-ui, sans-serif;
   line-height: 1.5;
-  overflow-wrap: break-word;
+  overflow-wrap: anywhere;
+}
+
+a {
+  color: var(--link);
+}
+
+a:hover {
+  text-decoration-thickness: 2px;
+}
+
+:focus-visible {
+  outline: 3px solid var(--link);
+  outline-offset: 3px;
+}
+
+header {
+  border-bottom: 1px solid var(--line);
+}
+
+.bar,
+main,
+footer {
+  max-width: 1040px;
+  margin: 0 auto;
+  padding-inline: 24px;
+}
+
+.bar {
+  display: flex;
+  justify-content: space-between;
+  gap: 16px;
+  padding-block: 13px;
+}
+
+.bar p {
+  font-weight: 700;
+}
+
+.bar time {
+  color: var(--quiet);
+}
+
+main {
+  display: grid;
+  /* 500 pixels for the cover at full width, narrowing in step with the details. */
+  grid-template-columns: minmax(0, 500fr) minmax(0, 452fr);
+  align-items: start;
+  gap: 40px;
+  padding-block: 36px;
+}
+
+.cover {
+  display: block;
+  width: 100%;
+  aspect-ratio: 1;
+  object-fit: cover;
+}
+
+.placeholder {
+  display: grid;
+  place-items: center;
+  background: var(--highlight);
+}
+
+.placeholder svg {
+  width: 62%;
+  fill: none;
+  stroke: var(--quiet);
+  stroke-width: 1.5;
+}
+
+.details {
+  display: grid;
+  gap: 22px;
+}
+
+h1 {
+  font-size: 2.25rem;
+  font-weight: 700;
+  line-height: 1.12;
+  letter-spacing: -0.01em;
+}
+
+.artist {
+  margin-top: 6px;
+  font-size: 1.3125rem;
+}
+
+.explicit {
+  display: inline-block;
+  padding: 0 6px;
+  border: 1px solid;
+  border-radius: 3px;
+  color: var(--quiet);
+  font-size: 0.875rem;
+  font-weight: 600;
+}
+
+dl div {
+  display: grid;
+  grid-template-columns: 6.5rem minmax(0, 1fr);
+  padding: 7px 0;
+  border-top: 1px solid var(--line);
+}
+
+dt {
+  color: var(--quiet);
+}
+
+dd {
+  font-weight: 600;
+}
+
+h2 {
+  margin-bottom: 8px;
+  font-size: 1rem;
+  font-weight: 600;
+}
+
+.listen ul {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  list-style: none;
+}
+
+.listen a {
+  display: block;
+  padding: 9px 15px;
+  border: 1px solid var(--outline);
+  border-radius: 4px;
+  background: var(--button);
+  font-weight: 600;
+  text-decoration: none;
+}
+
+.listen a:hover {
+  border-color: var(--link);
+  background: var(--highlight);
+}
+
+footer {
+  padding-bottom: 32px;
+  color: var(--quiet);
+  font-size: 0.875rem;
+}
+
+@media (max-width: 700px) {
+  .bar,
+  footer {
+    padding-inline: 18px;
+  }
+
+  main {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 20px;
+    padding: 0 0 24px;
+  }
+
+  .details {
+    padding-inline: 18px;
+  }
+
+  h1 {
+    font-size: 1.875rem;
+  }
 }
