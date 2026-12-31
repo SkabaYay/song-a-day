@@ -43,7 +43,7 @@ A public website that shows everyone the same song each day, with its genre and 
 - **R6** The owner can replace the pick for today or a later date with one command. The new pick gets a fresh genre and label. If none is found, the old pick stays.
 
 ### Page
-- **R7** Show date, cover, title, artist, album, year, genre, popularity label and listener count. Call these "ListenBrainz listeners", since they are not worldwide figures.
+- **R7** Show date, cover, title, artist, album, year, genre and popularity label. The year is the album release's, so show it beside the album. Don't show the listener count: it is not a worldwide figure.
 - **R8** Link to Apple Music (matched song), and Spotify and YouTube (search links, no API needed). If there is no Apple match, use an Apple search link.
 - **R9** If a clip exists, a button on the cover plays and pauses it. No autoplay, because browsers generally block sound before interaction. No clip means no button; everything else works.
 - **R10** Missing cover shows a designed placeholder. Explicit songs are labelled when known.
@@ -139,10 +139,10 @@ Ruled out: Last.fm and Deezer (non-commercial terms) and Spotify's API (restrict
 6. Clips (last, as they are optional)
 7. Deployment: web service, Postgres, daily job at an odd minute. Compare host prices with the owner before creating accounts.
 
-**Dev environment (Windows 11):** Python 3.12 installed. PostgreSQL 18.6 running on port 5432, tools in `C:\Program Files\PostgreSQL\18\bin`, not on PATH. Node.js not found; needed before step 5. The folder is not yet a git repository.
+**Dev environment (Windows 11):** Python 3.12 installed. PostgreSQL 18.6 running on port 5432, tools in `C:\Program Files\PostgreSQL\18\bin`, not on PATH. Node.js 26 installed. The folder is not yet a git repository.
 
 ## 11. Defaults and open questions
 
-Current defaults, open to change: UTC midnight rollover, listener thresholds, showing the listener count, allowing explicit songs with a label, 7-day genre gap, 3-day buffer.
+Current defaults, open to change: UTC midnight rollover, listener thresholds, hiding the listener count, allowing explicit songs with a label, 7-day genre gap, 3-day buffer.
 
 **Still open:** visual design, hosting provider, and domain name. None blocks the build; the visual design gets settled along the way.

@@ -36,7 +36,7 @@ Then, still in `backend`:
 .venv\Scripts\python -m flask --app songaday run        # start the app
 ```
 
-The app has no pages yet. While it runs, <http://localhost:5000/api/today> returns today's Daily Pick as JSON, or the latest earlier one if today has none. Until a pick has been chosen, it returns a 503 error.
+While it runs, <http://localhost:5000> shows the page, once you have built it as described under [Frontend](#frontend). Until then it shows how to build it. <http://localhost:5000/api/today> works either way. It returns today's Daily Pick as JSON, or the latest earlier one if today has none. Until a pick has been chosen, it returns a 503 error.
 
 To choose songs for today and the next 3 days, in UTC:
 
@@ -57,3 +57,28 @@ It prints the old and new picks. The old song is never picked again. If no repla
 Run `db upgrade` again whenever a new migration is added. It updates the database in `DATABASE_URL`.
 
 The tests use only the database in `TEST_DATABASE_URL`, which they empty and rebuild with the same migrations on every run. They refuse to start if it is missing or if the database's name doesn't end in `_test`.
+
+## Frontend
+
+You need Node.js 22.22.2 or later, 24.15 or later, or 26. From the repo root, in PowerShell, install the packages:
+
+```powershell
+cd frontend
+npm ci
+```
+
+If PowerShell says that running scripts is disabled, use `npm.cmd` instead of `npm`.
+
+Then, still in `frontend`:
+
+```powershell
+npm test         # run the tests
+npm run build    # build the page for Flask to serve
+npm run dev      # start a server that shows edits at once
+```
+
+Flask serves the page from `frontend/dist`, which Git ignores. Run `npm run build` again to see your changes there, then reload the page. Flask doesn't need restarting.
+
+`npm run dev` shows the page at <http://localhost:5173>, with no build needed. It passes requests for `/api` to Flask on port 5000, so start the backend too, in another window.
+
+The tests need neither Flask nor a database. The backend's tests don't need Node.js.
