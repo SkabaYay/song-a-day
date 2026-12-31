@@ -1,5 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 
+import { mainHue } from "./mainHue.js";
+
 // A Daily Pick belongs to a UTC date, whatever the Visitor's own time zone.
 const DATE_FORMAT = new Intl.DateTimeFormat("en-GB", {
   day: "numeric",
@@ -142,7 +144,7 @@ function DailyPick({ pick, isEarlier }) {
   const album = pick.year ? `${pick.album} (${pick.year})` : pick.album;
   return (
     <>
-      {/* The key gives a new cover a fresh start if the last one failed. */}
+      {/* The key gives each new cover a fresh start. */}
       <Cover key={pick.cover_url} address={pick.cover_url} album={pick.album} />
       <div className="details">
         {isEarlier && <p className="note">{EARLIER_NOTE}</p>}
@@ -164,18 +166,38 @@ function DailyPick({ pick, isEarlier }) {
 }
 
 function Cover({ address, album }) {
-  const [failed, setFailed] = useState(false);
-  if (!address || failed) {
+  const [failures, setFailures] = useState(0);
+  const [hue, setHue] = useState(null);
+  usePageHue(hue);
+  if (!address || failures > 1) {
     return <Placeholder />;
   }
   return (
     <img
+      key={failures}
       className="cover"
       src={address}
+      // Asking to read the colours makes the image fail if its host refuses, so
+      // the second attempt only shows it.
+      crossOrigin={failures === 0 ? "anonymous" : undefined}
       alt={album ? `Cover of ${album}` : "Album cover"}
-      onError={() => setFailed(true)}
+      onLoad={(event) => setHue(mainHue(event.currentTarget))}
+      onError={() => setFailures(failures + 1)}
     />
   );
+}
+
+// Gives the whole page a hue, or leaves it grey if that is null.
+function usePageHue(hue) {
+  useEffect(() => {
+    if (hue === null) {
+      return undefined;
+    }
+    const { style } = document.documentElement;
+    style.setProperty("--hue", hue);
+    style.setProperty("--strength", 1);
+    return () => style.setProperty("--strength", 0);
+  }, [hue]);
 }
 
 // Rings like a record's grooves.
