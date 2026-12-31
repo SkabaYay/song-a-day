@@ -1,79 +1,25 @@
-import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import axe from "axe-core";
-import { beforeEach, expect, test, vi } from "vitest";
+import { expect, test, vi } from "vitest";
 
 import indexHtml from "../index.html?raw";
 import App from "./App.jsx";
-
-// What GET /api/today answers for a Daily Pick with every detail known.
-const PICK = {
-  date: "2026-12-30",
-  title: "Glory Box",
-  artist: "Portishead",
-  album: "Dummy",
-  year: 1994,
-  cover_url:
-    "https://coverartarchive.org/release/39a6464c-3131-41a7-b44e-cb19416678e0/front-500",
-  genre: "Trip Hop",
-  popularity_label: "Moderate",
-  listener_count: 12345,
-  explicit: false,
-  apple_url: "https://music.apple.com/song/1",
-  clip_url: "https://audio.example/clip.m4a",
-};
-
-const NO_PICKS = { error: "No Daily Pick is available yet." };
-
-beforeEach(() => {
-  setClock("2026-12-30T12:00:00Z");
-});
-
-// Only dates are faked, so that waiting for the page still works.
-function setClock(time) {
-  vi.useFakeTimers({ toFake: ["Date"], now: new Date(time) });
-}
-
-function prepareAnswer(body, status = 200) {
-  const fetch = vi.fn(async (address) => {
-    if (address !== "/api/today") {
-      throw new Error(`No answer was prepared for ${address}`);
-    }
-    return new Response(JSON.stringify(body), {
-      status,
-      headers: { "Content-Type": "application/json" },
-    });
-  });
-  vi.stubGlobal("fetch", fetch);
-  return fetch;
-}
-
-function prepareNoConnection() {
-  // What browsers do when a request can't be made.
-  vi.stubGlobal("fetch", () => Promise.reject(new TypeError("Failed to fetch")));
-}
-
-function prepareNoAnswer() {
-  vi.stubGlobal("fetch", () => new Promise(() => {}));
-}
-
-// Leaves the page waiting until the test settles the promise this returns.
-function prepareLateAnswer() {
-  const late = Promise.withResolvers();
-  vi.stubGlobal("fetch", () => late.promise);
-  return late;
-}
-
-function findTitle(title) {
-  return screen.findByRole("heading", { level: 1, name: title });
-}
-
-async function openPage(details = {}, Page = App) {
-  const pick = { ...PICK, ...details };
-  prepareAnswer(pick);
-  const page = render(<Page />);
-  await findTitle(pick.title);
-  return page;
-}
+import {
+  FAILURES,
+  NEXT_PICK,
+  NOTE,
+  NO_PICKS,
+  PICK,
+  failCover,
+  findTitle,
+  leaveAndReturnAt,
+  openPage,
+  prepareAnswer,
+  prepareNoAnswer,
+  prepareNoConnection,
+  setClock,
+  settle,
+} from "./testHelpers.jsx";
 
 test("shows the Song's title and artist", async () => {
   await openPage();
@@ -243,12 +189,6 @@ test("describes the cover of an unknown album", async () => {
   expect(screen.getByRole("img", { name: "Album cover" })).toBeVisible();
 });
 
-// The page asks for a cover a second time, without asking to read its colours.
-function failCover() {
-  fireEvent.error(screen.getByRole("img"));
-  fireEvent.error(screen.getByRole("img"));
-}
-
 function expectPlaceholder() {
   expect(screen.getByTestId("placeholder")).toBeVisible();
   // Screen readers aren't told of a cover, because there isn't one.
@@ -298,10 +238,7 @@ test("says when nothing has been picked yet", async () => {
   expectMessageScreen();
 });
 
-test.each([
-  ["the API fails", () => prepareAnswer("Internal Server Error", 500)],
-  ["there is no connection", prepareNoConnection],
-])("offers to try again when %s", async (_, prepareFailure) => {
+test.each(FAILURES)("offers to try again when %s", async (_, prepareFailure) => {
   prepareFailure();
   render(<App />);
   expect(await findTitle("We couldn’t load today’s song")).toBeVisible();
@@ -314,7 +251,23 @@ test.each([
   expect(screen.queryByRole("button")).not.toBeInTheDocument();
 });
 
-const NOTE = "Today’s song isn’t ready yet. Here’s the latest one.";
+test("shows and announces a retry that fails at once, and keeps focus", async () => {
+  prepareNoConnection();
+  render(<App />);
+  await findTitle("We couldn’t load today’s song");
+  const button = screen.getByRole("button", { name: "Try again" });
+  button.focus();
+
+  fireEvent.click(button);
+  await settle();
+
+  expect(await findTitle("Loading today’s song")).toBeVisible();
+  expect(screen.getByRole("status")).toHaveTextContent("Loading today’s song");
+  expect(button).toHaveFocus();
+
+  expect(await findTitle("We couldn’t load today’s song")).toBeVisible();
+  expect(button).toHaveFocus();
+});
 
 test("explains an earlier Daily Pick, under its real date", async () => {
   await openPage({ date: "2026-12-28" });
@@ -335,195 +288,6 @@ test.each([
   await openPage({ date: "2026-12-30" });
 
   expect(Boolean(screen.queryByText(NOTE))).toBe(isEarlier);
-});
-
-function setTabVisibility(state) {
-  vi.spyOn(document, "visibilityState", "get").mockReturnValue(state);
-  fireEvent(document, new Event("visibilitychange"));
-}
-
-function leaveAndReturnAt(time) {
-  setTabVisibility("hidden");
-  setClock(time);
-  setTabVisibility("visible");
-}
-
-// Gives the page time to act on anything it has been told.
-async function settle() {
-  await act(() => new Promise((resolve) => setTimeout(resolve, 20)));
-}
-
-const NEXT_PICK = {
-  ...PICK,
-  date: "2026-12-31",
-  title: "Lithium",
-  artist: "Nirvana",
-  cover_url: "https://coverartarchive.org/release/another/front-500",
-};
-
-test("shows the new Daily Pick on returning after midnight UTC", async () => {
-  setClock("2026-12-30T23:59:59Z");
-  await openPage();
-  // The old cover's failure must not hide the new one.
-  failCover();
-
-  prepareAnswer(NEXT_PICK);
-  leaveAndReturnAt("2026-12-31T00:00:01Z");
-
-  expect(await findTitle("Lithium")).toBeVisible();
-  expect(screen.getByText("31 December 2026")).toBeVisible();
-  expect(screen.getByRole("img")).toHaveAttribute("src", NEXT_PICK.cover_url);
-  expect(screen.queryByText("Glory Box")).not.toBeInTheDocument();
-});
-
-test("keeps showing the old Song while asking for the new one", async () => {
-  await openPage();
-
-  prepareNoAnswer();
-  leaveAndReturnAt("2026-12-31T00:00:01Z");
-  await settle();
-
-  expect(await findTitle("Glory Box")).toBeVisible();
-});
-
-test("asks for nothing on returning on the same UTC date", async () => {
-  vi.stubEnv("TZ", "Pacific/Kiritimati");
-  // Midnight passes in Kiritimati while the Visitor is away, but not in UTC.
-  setClock("2026-12-30T09:59:00Z");
-  await openPage();
-  const fetch = prepareAnswer(NEXT_PICK);
-
-  leaveAndReturnAt("2026-12-30T23:59:59Z");
-  await settle();
-
-  expect(fetch).not.toHaveBeenCalled();
-});
-
-test.each([
-  ["an earlier Daily Pick", "Glory Box", { ...PICK, date: "2026-12-29" }, 200],
-  ["that nothing has been picked", "No song yet", NO_PICKS, 503],
-])("asks on every return while showing %s", async (_, title, body, status) => {
-  prepareAnswer(body, status);
-  render(<App />);
-  await findTitle(title);
-
-  // Still the same UTC date, and today's isn't ready the first time.
-  leaveAndReturnAt("2026-12-30T13:00:00Z");
-  await settle();
-  expect(await findTitle(title)).toBeVisible();
-
-  prepareAnswer({ ...PICK, title: "Lithium" });
-  leaveAndReturnAt("2026-12-30T14:00:00Z");
-  expect(await findTitle("Lithium")).toBeVisible();
-});
-
-test("asks only once after midnight", async () => {
-  await openPage();
-  const fetch = prepareAnswer(NEXT_PICK);
-
-  leaveAndReturnAt("2026-12-31T08:00:00Z");
-  await findTitle("Lithium");
-  leaveAndReturnAt("2026-12-31T09:00:00Z");
-  await settle();
-
-  expect(fetch).toHaveBeenCalledTimes(1);
-});
-
-test("never asks while the Visitor is looking or away", async () => {
-  // Fake every timer, so that any the page had set would go off.
-  vi.useFakeTimers({
-    shouldAdvanceTime: true,
-    now: new Date("2026-12-30T23:59:00Z"),
-  });
-  await openPage();
-  const fetch = prepareAnswer(NEXT_PICK);
-
-  act(() => vi.advanceTimersByTime(2 * 60 * 60 * 1000));
-  setTabVisibility("hidden");
-  act(() => vi.advanceTimersByTime(2 * 60 * 60 * 1000));
-
-  expect(fetch).not.toHaveBeenCalled();
-});
-
-test.each([
-  ["the API fails", () => prepareAnswer("Internal Server Error", 500)],
-  ["there is no connection", prepareNoConnection],
-  ["the API has no Daily Pick", () => prepareAnswer(NO_PICKS, 503)],
-])("keeps the Song when %s, and asks on the next return", async (_, prepareFailure) => {
-  await openPage();
-
-  prepareFailure();
-  leaveAndReturnAt("2026-12-31T08:00:00Z");
-  await settle();
-  expect(await findTitle("Glory Box")).toBeVisible();
-
-  prepareAnswer(NEXT_PICK);
-  leaveAndReturnAt("2026-12-31T09:00:00Z");
-  expect(await findTitle("Lithium")).toBeVisible();
-});
-
-test("replaces the failure message on returning after midnight UTC", async () => {
-  prepareNoConnection();
-  render(<App />);
-  await findTitle("We couldn’t load today’s song");
-
-  prepareAnswer(NEXT_PICK);
-  leaveAndReturnAt("2026-12-31T00:00:01Z");
-
-  expect(await findTitle("Lithium")).toBeVisible();
-});
-
-test("shows a late Daily Pick when a newer request has failed", async () => {
-  const late = prepareLateAnswer();
-  render(<App />);
-  await findTitle("Loading today’s song");
-
-  prepareNoConnection();
-  leaveAndReturnAt("2026-12-31T00:00:01Z");
-  await findTitle("We couldn’t load today’s song");
-  late.resolve(new Response(JSON.stringify(PICK)));
-
-  expect(await findTitle("Glory Box")).toBeVisible();
-});
-
-test("ignores an old failure that arrives after a newer answer", async () => {
-  prepareAnswer(NO_PICKS, 503);
-  render(<App />);
-  await findTitle("No song yet");
-
-  const late = prepareLateAnswer();
-  leaveAndReturnAt("2026-12-30T13:00:00Z");
-  prepareAnswer(NO_PICKS, 503);
-  leaveAndReturnAt("2026-12-30T14:00:00Z");
-  await settle();
-  late.reject(new TypeError("Failed to fetch"));
-  await settle();
-
-  expect(await findTitle("No song yet")).toBeVisible();
-});
-
-test("still updates after a clock that was ahead is corrected", async () => {
-  setClock("2027-01-30T12:00:00Z");
-  await openPage();
-
-  prepareAnswer(NEXT_PICK);
-  leaveAndReturnAt("2026-12-31T12:00:00Z");
-
-  expect(await findTitle("Lithium")).toBeVisible();
-});
-
-test("ignores an old answer that arrives after a newer one", async () => {
-  const late = prepareLateAnswer();
-  render(<App />);
-  await findTitle("Loading today’s song");
-
-  prepareAnswer(NEXT_PICK);
-  leaveAndReturnAt("2026-12-31T00:00:01Z");
-  await findTitle("Lithium");
-  late.resolve(new Response(JSON.stringify(PICK)));
-  await settle();
-
-  expect(await findTitle("Lithium")).toBeVisible();
 });
 
 test("tells screen readers about each change", async () => {
@@ -582,175 +346,4 @@ test.each([
 
   expect(results.passes).not.toHaveLength(0);
   expect(results.violations).toEqual([]);
-});
-
-test("tells screen readers when the Daily Pick is an earlier one", async () => {
-  await openPage();
-
-  // Today's isn't ready, so the API gives the same one again.
-  leaveAndReturnAt("2026-12-31T00:00:01Z");
-
-  await waitFor(() =>
-    expect(screen.getByRole("status")).toHaveTextContent(
-      `${NOTE} Glory Box by Portishead`,
-    ),
-  );
-});
-
-test("shows and announces a retry that fails at once, and keeps focus", async () => {
-  prepareNoConnection();
-  render(<App />);
-  await findTitle("We couldn’t load today’s song");
-  const button = screen.getByRole("button", { name: "Try again" });
-  button.focus();
-
-  fireEvent.click(button);
-  await settle();
-
-  expect(await findTitle("Loading today’s song")).toBeVisible();
-  expect(screen.getByRole("status")).toHaveTextContent("Loading today’s song");
-  expect(button).toHaveFocus();
-
-  expect(await findTitle("We couldn’t load today’s song")).toBeVisible();
-  expect(button).toHaveFocus();
-});
-
-const RED = [255, 0, 0];
-const BLUE = [0, 0, 255];
-const SKY_BLUE = [0, 150, 255];
-const DULL_GREEN = [100, 120, 100];
-const GREY = [128, 128, 128];
-const BLACK = [0, 0, 0];
-// Looks black, but isn't quite. Unknown Pleasures has a background like this.
-const TINTED_BLACK = [0, 16, 21];
-
-// Has the cover give these colours, each with its share of the picture.
-function prepareCover(shares) {
-  vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue({
-    drawImage() {},
-    getImageData(_x, _y, width, height) {
-      const pixels = shares.flatMap(([colour, share]) =>
-        Array(Math.round(width * height * share)).fill([...colour, 255]),
-      );
-      return { data: Uint8ClampedArray.from(pixels.flat()) };
-    },
-  });
-}
-
-function pageColour() {
-  const { style } = document.documentElement;
-  return {
-    strength: Number(style.getPropertyValue("--strength")),
-    hue: Number(style.getPropertyValue("--hue")),
-  };
-}
-
-function expectHue(hue) {
-  expect(pageColour().strength).toBe(1);
-  expect(Math.abs(pageColour().hue - hue)).toBeLessThan(1);
-}
-
-async function openPageWithCover(shares) {
-  prepareCover(shares);
-  await openPage();
-  expect(pageColour().strength).toBe(0);
-  fireEvent.load(screen.getByRole("img"));
-}
-
-// The hues are the published OKLCH values for these colours.
-test.each([
-  ["one colour", [[BLUE, 1]], 264],
-  ["a colour among greys", [[GREY, 0.8], [RED, 0.2]], 29],
-  ["a small strong colour and a large dull one", [[DULL_GREEN, 0.8], [RED, 0.2]], 29],
-  ["one large colour and one small", [[RED, 0.3], [BLUE, 0.7]], 264],
-  ["a colour on near-black", [[TINTED_BLACK, 0.9], [RED, 0.1]], 29],
-])("takes the hue of a cover with %s", async (_, shares, hue) => {
-  await openPageWithCover(shares);
-
-  expectHue(hue);
-});
-
-test("counts neighbouring hues together", async () => {
-  await openPageWithCover([[RED, 0.4], [BLUE, 0.3], [SKY_BLUE, 0.3]]);
-
-  // Between the two blues, at about 250 and 264, though red outweighs either.
-  expect(pageColour().hue).toBeGreaterThan(250);
-  expect(pageColour().hue).toBeLessThan(265);
-});
-
-test.each([
-  ["black and white", [[BLACK, 0.5], [[255, 255, 255], 0.5]]],
-  ["near-black", [[TINTED_BLACK, 0.95], [GREY, 0.05]]],
-])("stays grey for a %s cover", async (_, shares) => {
-  await openPageWithCover(shares);
-
-  expect(pageColour().strength).toBe(0);
-});
-
-test("stays grey when there is no cover", async () => {
-  prepareCover([[BLUE, 1]]);
-
-  await openPage({ cover_url: null });
-
-  expect(pageColour().strength).toBe(0);
-});
-
-test("stays grey when the cover fails to load", async () => {
-  prepareCover([[BLUE, 1]]);
-  await openPage();
-
-  failCover();
-
-  expect(pageColour().strength).toBe(0);
-});
-
-test("asks to read the cover's colours", async () => {
-  await openPage();
-
-  expect(screen.getByRole("img")).toHaveAttribute("crossorigin", "anonymous");
-});
-
-test("still shows a cover whose host won't share its colours", async () => {
-  await openPage();
-
-  // Browsers refuse such an image when the page asks to read it.
-  fireEvent.error(screen.getByRole("img"));
-
-  const cover = screen.getByRole("img", { name: "Cover of Dummy" });
-  expect(cover).toHaveAttribute("src", PICK.cover_url);
-  expect(cover).not.toHaveAttribute("crossorigin");
-  // What a browser does if the page tries to read it anyway.
-  vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue({
-    drawImage() {},
-    getImageData() {
-      throw new DOMException("The canvas has been tainted.", "SecurityError");
-    },
-  });
-  fireEvent.load(cover);
-  expect(screen.getByRole("img")).toBeVisible();
-  expect(pageColour().strength).toBe(0);
-});
-
-test("shows the cover in a browser that can't draw it to read it", async () => {
-  vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue(null);
-  await openPage();
-
-  fireEvent.load(screen.getByRole("img"));
-
-  expect(screen.getByRole("img")).toBeVisible();
-  expect(pageColour().strength).toBe(0);
-});
-
-test("goes back to grey until a new Daily Pick's cover has loaded", async () => {
-  await openPageWithCover([[BLUE, 1]]);
-  expect(pageColour().strength).toBe(1);
-
-  prepareAnswer(NEXT_PICK);
-  leaveAndReturnAt("2026-12-31T00:00:01Z");
-  await findTitle("Lithium");
-  expect(pageColour().strength).toBe(0);
-
-  prepareCover([[RED, 1]]);
-  fireEvent.load(screen.getByRole("img"));
-  expectHue(29);
 });

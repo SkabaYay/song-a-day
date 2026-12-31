@@ -1,6 +1,7 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 
 import { mainHue } from "./mainHue.js";
+import { useToday } from "./useToday.js";
 
 // A Daily Pick belongs to a UTC date, whatever the Visitor's own time zone.
 const DATE_FORMAT = new Intl.DateTimeFormat("en-GB", {
@@ -10,91 +11,8 @@ const DATE_FORMAT = new Intl.DateTimeFormat("en-GB", {
   timeZone: "UTC",
 });
 
-const EARLIER_NOTE = "Today’s song isn’t ready yet. Here’s the latest one.";
-const LOADING = { title: "Loading today’s song" };
-const NO_PICKS = {
-  title: "No song yet",
-  text: "The first one is on its way, so check back soon.",
-};
-const FAILED = {
-  title: "We couldn’t load today’s song",
-  text: "Please try again.",
-  canRetry: true,
-};
-
-// A retry can fail at once, so it shows as loading for at least this long, in
-// milliseconds. Otherwise nothing would seem to happen.
-const RETRY_DELAY = 500;
-
-// Like the API's dates, "2026-12-30". These sort in date order as text.
-function utcToday() {
-  return new Date().toISOString().slice(0, 10);
-}
-
-// Returns either the Daily Pick or the message to show without one.
-async function askForToday() {
-  try {
-    const response = await fetch("/api/today");
-    if (response.status === 503) {
-      return { message: NO_PICKS };
-    }
-    if (response.ok) {
-      return { pick: await response.json() };
-    }
-  } catch {
-    // There was no connection, or the answer couldn't be read.
-  }
-  return { message: FAILED };
-}
-
 export default function App() {
-  // What the page shows, with the number of the request that it came from and
-  // the UTC date when that was made.
-  const [{ pick, message, askedOn }, setShown] = useState(() => ({
-    message: LOADING,
-    askedOn: utcToday(),
-    request: 0,
-  }));
-  const requests = useRef(0);
-
-  async function load() {
-    const request = ++requests.current;
-    const date = utcToday();
-    const answer = await askForToday();
-    setShown((shown) => {
-      const isLate = request < shown.request;
-      // A Daily Pick always beats a message. Otherwise the newer request wins.
-      const isWorse = answer.pick
-        ? shown.pick && isLate
-        : shown.pick || isLate;
-      return isWorse ? shown : { ...answer, askedOn: date, request };
-    });
-  }
-
-  function retry() {
-    // Keep the button, so that a Visitor using a keyboard keeps their place.
-    setShown((shown) => ({ ...shown, message: { ...LOADING, canRetry: true } }));
-    setTimeout(load, RETRY_DELAY);
-  }
-
-  useEffect(() => {
-    load();
-  }, []);
-
-  const isEarlier = pick && pick.date < askedOn;
-  const isWaitingForToday = isEarlier || message === NO_PICKS;
-
-  useEffect(() => {
-    // Ask only on returning to the tab, never while a Visitor is looking at it.
-    function refreshOnReturn() {
-      const mayHaveChanged = isWaitingForToday || utcToday() !== askedOn;
-      if (document.visibilityState === "visible" && mayHaveChanged) {
-        load();
-      }
-    }
-    document.addEventListener("visibilitychange", refreshOnReturn);
-    return () => document.removeEventListener("visibilitychange", refreshOnReturn);
-  }, [askedOn, isWaitingForToday]);
+  const { pick, note, message, retry } = useToday();
 
   return (
     <>
@@ -108,14 +26,14 @@ export default function App() {
       </header>
       {/* Screen readers announce changes to this, so it must always be here. */}
       <p role="status" className="visually-hidden">
-        {isEarlier && `${EARLIER_NOTE} `}
+        {note && `${note} `}
         {pick
           ? `${pick.title} by ${pick.artist}`
           : [message.title, message.text].filter(Boolean).join(". ")}
       </p>
       <main>
         {pick ? (
-          <DailyPick pick={pick} isEarlier={isEarlier} />
+          <DailyPick pick={pick} note={note} />
         ) : (
           <Message {...message} onRetry={retry} />
         )}
@@ -142,7 +60,7 @@ function Message({ title, text, canRetry, onRetry }) {
   );
 }
 
-function DailyPick({ pick, isEarlier }) {
+function DailyPick({ pick, note }) {
   // The year belongs to the album's release, so it means nothing alone.
   const album = pick.year ? `${pick.album} (${pick.year})` : pick.album;
   return (
@@ -150,7 +68,7 @@ function DailyPick({ pick, isEarlier }) {
       {/* The key gives each new cover a fresh start. */}
       <Cover key={pick.cover_url} address={pick.cover_url} album={pick.album} />
       <div className="details">
-        {isEarlier && <p className="note">{EARLIER_NOTE}</p>}
+        {note && <p className="note">{note}</p>}
         <div>
           <h1>{pick.title}</h1>
           <p className="artist">
