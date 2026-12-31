@@ -76,19 +76,20 @@ export default function App() {
     load();
   }, []);
 
+  const isEarlier = pick && pick.date < askedOn;
+  const isWaitingForToday = isEarlier || message === NO_PICKS;
+
   useEffect(() => {
     // Ask only on returning to the tab, never while a Visitor is looking at it.
-    function refreshAfterMidnight() {
-      if (document.visibilityState === "visible" && utcToday() !== askedOn) {
+    function refreshOnReturn() {
+      const mayHaveChanged = isWaitingForToday || utcToday() !== askedOn;
+      if (document.visibilityState === "visible" && mayHaveChanged) {
         load();
       }
     }
-    document.addEventListener("visibilitychange", refreshAfterMidnight);
-    return () =>
-      document.removeEventListener("visibilitychange", refreshAfterMidnight);
-  }, [askedOn]);
-
-  const isEarlier = pick && pick.date < askedOn;
+    document.addEventListener("visibilitychange", refreshOnReturn);
+    return () => document.removeEventListener("visibilitychange", refreshOnReturn);
+  }, [askedOn, isWaitingForToday]);
 
   return (
     <>

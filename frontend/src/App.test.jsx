@@ -378,6 +378,24 @@ test("asks for nothing on returning on the same UTC date", async () => {
   expect(fetch).not.toHaveBeenCalled();
 });
 
+test.each([
+  ["an earlier Daily Pick", "Glory Box", { ...PICK, date: "2026-12-29" }, 200],
+  ["that nothing has been picked", "No song yet", NO_PICKS, 503],
+])("asks on every return while showing %s", async (_, title, body, status) => {
+  prepareAnswer(body, status);
+  render(<App />);
+  await findTitle(title);
+
+  // Still the same UTC date, and today's isn't ready the first time.
+  leaveAndReturnAt("2026-12-30T13:00:00Z");
+  await settle();
+  expect(await findTitle(title)).toBeVisible();
+
+  prepareAnswer({ ...PICK, title: "Lithium" });
+  leaveAndReturnAt("2026-12-30T14:00:00Z");
+  expect(await findTitle("Lithium")).toBeVisible();
+});
+
 test("asks only once after midnight", async () => {
   await openPage();
   const fetch = prepareAnswer(NEXT_PICK);
