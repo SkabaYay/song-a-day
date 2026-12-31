@@ -8,8 +8,8 @@ const NEAR_BLACK = 0.25;
 const LEAST_CHROMA = 0.012;
 
 /**
- * Returns the hue, in OKLCH degrees, that more of a loaded image's colour is
- * close to than any other. Returns null if it is nearly grey or the browser won't let us read it.
+ * Returns the hue, in OKLCH degrees, that dominates a loaded image. Returns null
+ * if the image is nearly grey or the browser won't let us read it.
  */
 export function mainHue(image) {
   const pixels = readPixels(image);

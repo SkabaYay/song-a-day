@@ -56,6 +56,13 @@ function prepareNoAnswer() {
   vi.stubGlobal("fetch", () => new Promise(() => {}));
 }
 
+// Leaves the page waiting until the test settles the promise this returns.
+function prepareLateAnswer() {
+  const late = Promise.withResolvers();
+  vi.stubGlobal("fetch", () => late.promise);
+  return late;
+}
+
 function findTitle(title) {
   return screen.findByRole("heading", { level: 1, name: title });
 }
@@ -455,10 +462,10 @@ test.each([
   expect(await findTitle("Lithium")).toBeVisible();
 });
 
-test("replaces a message on returning after midnight UTC", async () => {
-  prepareAnswer(NO_PICKS, 503);
+test("replaces the failure message on returning after midnight UTC", async () => {
+  prepareNoConnection();
   render(<App />);
-  await findTitle("No song yet");
+  await findTitle("We couldn’t load today’s song");
 
   prepareAnswer(NEXT_PICK);
   leaveAndReturnAt("2026-12-31T00:00:01Z");
@@ -467,15 +474,14 @@ test("replaces a message on returning after midnight UTC", async () => {
 });
 
 test("shows a late Daily Pick when a newer request has failed", async () => {
-  let answerLate;
-  vi.stubGlobal("fetch", () => new Promise((resolve) => (answerLate = resolve)));
+  const late = prepareLateAnswer();
   render(<App />);
   await findTitle("Loading today’s song");
 
   prepareNoConnection();
   leaveAndReturnAt("2026-12-31T00:00:01Z");
   await findTitle("We couldn’t load today’s song");
-  answerLate(new Response(JSON.stringify(PICK)));
+  late.resolve(new Response(JSON.stringify(PICK)));
 
   expect(await findTitle("Glory Box")).toBeVisible();
 });
@@ -485,13 +491,12 @@ test("ignores an old failure that arrives after a newer answer", async () => {
   render(<App />);
   await findTitle("No song yet");
 
-  let failLate;
-  vi.stubGlobal("fetch", () => new Promise((_, reject) => (failLate = reject)));
+  const late = prepareLateAnswer();
   leaveAndReturnAt("2026-12-30T13:00:00Z");
   prepareAnswer(NO_PICKS, 503);
   leaveAndReturnAt("2026-12-30T14:00:00Z");
   await settle();
-  failLate(new TypeError("Failed to fetch"));
+  late.reject(new TypeError("Failed to fetch"));
   await settle();
 
   expect(await findTitle("No song yet")).toBeVisible();
@@ -508,15 +513,14 @@ test("still updates after a clock that was ahead is corrected", async () => {
 });
 
 test("ignores an old answer that arrives after a newer one", async () => {
-  let answerLate;
-  vi.stubGlobal("fetch", () => new Promise((resolve) => (answerLate = resolve)));
+  const late = prepareLateAnswer();
   render(<App />);
   await findTitle("Loading today’s song");
 
   prepareAnswer(NEXT_PICK);
   leaveAndReturnAt("2026-12-31T00:00:01Z");
   await findTitle("Lithium");
-  answerLate(new Response(JSON.stringify(PICK)));
+  late.resolve(new Response(JSON.stringify(PICK)));
   await settle();
 
   expect(await findTitle("Lithium")).toBeVisible();

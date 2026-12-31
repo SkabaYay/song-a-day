@@ -72,7 +72,7 @@ export default function App() {
   }
 
   function retry() {
-    // Keep the button, so that a keyboard user doesn't lose their place.
+    // Keep the button, so that a Visitor using a keyboard keeps their place.
     setShown((shown) => ({ ...shown, message: { ...LOADING, canRetry: true } }));
     setTimeout(load, RETRY_DELAY);
   }

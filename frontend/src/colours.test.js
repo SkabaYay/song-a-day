@@ -49,6 +49,19 @@ function contrast(one, other, strength, hue) {
   return (light + 0.05) / (dark + 0.05);
 }
 
+test("uses the lightness and chroma that the Owner chose", () => {
+  expect(COLOURS).toEqual({
+    background: [0.23, 0.028],
+    button: [0.28, 0.032],
+    highlight: [0.33, 0.04],
+    line: [0.35, 0.035],
+    outline: [0.48, 0.045],
+    quiet: [0.77, 0.03],
+    link: [0.84, 0.085],
+    text: [0.95, 0.01],
+  });
+});
+
 test("measures contrast as WCAG does", () => {
   const white = [1, 0];
   const black = [0, 0];
