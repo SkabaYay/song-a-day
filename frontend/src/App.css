@@ -1,5 +1,6 @@
-/* Every colour shares one hue, with its own fixed lightness and strength. A
-   strength of 0 makes the whole page grey, and 1 gives the full, muted colour. */
+/* Every colour shares one hue, with its own fixed lightness and chroma. The
+   strength scales every chroma at once: 0 makes the page grey, and 1 gives the
+   full colours, which are still muted. */
 :root {
   --hue: 0;
   --strength: 0;

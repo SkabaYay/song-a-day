@@ -42,8 +42,7 @@ function DailyPick({ pick }) {
   const album = pick.year ? `${pick.album} (${pick.year})` : pick.album;
   return (
     <>
-      {/* The key gives a new cover a fresh start if the last one failed. */}
-      <Cover key={pick.cover_url} address={pick.cover_url} album={pick.album} />
+      <Cover address={pick.cover_url} album={pick.album} />
       <div className="details">
         <div>
           <h1>{pick.title}</h1>
