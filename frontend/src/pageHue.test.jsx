@@ -41,6 +41,10 @@ function pageColour() {
   };
 }
 
+function browserColour() {
+  return document.querySelector('meta[name="theme-color"]').content;
+}
+
 function expectHue(hue) {
   expect(pageColour().strength).toBe(1);
   expect(Math.abs(pageColour().hue - hue)).toBeLessThan(1);
@@ -135,6 +139,18 @@ test("shows the cover in a browser that can't draw it to read it", async () => {
 
   expect(screen.getByRole("img")).toBeVisible();
   expect(pageColour().strength).toBe(0);
+});
+
+test("gives the browser's own bars the page's background", async () => {
+  await openPageWithCover([[BLUE, 1]]);
+
+  // The lightness and chroma of --background in App.css.
+  expect(browserColour()).toMatch(/^oklch\(0\.23 0\.028 26[34]\.\d+\)$/);
+
+  prepareAnswer(NEXT_PICK);
+  leaveAndReturnAt("2026-12-31T00:00:01Z");
+  await findTitle("Lithium");
+  expect(browserColour()).toBe("#1d1d1d");
 });
 
 test("goes back to grey until a new Daily Pick's cover has loaded", async () => {

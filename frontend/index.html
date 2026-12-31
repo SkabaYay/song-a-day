@@ -4,11 +4,20 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <meta name="color-scheme" content="dark" />
+    <!-- The grey --background in App.css. The page tints it to match the cover. -->
+    <meta name="theme-color" content="#1d1d1d" />
     <title>Song a Day</title>
     <meta name="description" content="One song a day, the same for everyone." />
+    <link rel="preconnect" href="https://coverartarchive.org" crossorigin />
   </head>
   <body>
     <div id="root"></div>
+    <noscript>
+      <p class="bar">
+        Song a Day needs JavaScript to show today’s song. Please turn it on, then reload
+        the page.
+      </p>
+    </noscript>
     <script type="module" src="/src/main.jsx"></script>
   </body>
 </html>

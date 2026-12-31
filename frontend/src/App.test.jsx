@@ -25,7 +25,7 @@ test("shows the Song's title and artist", async () => {
   await openPage();
 
   expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent("Glory Box");
-  expect(screen.getByText("Portishead")).toBeVisible();
+  expect(within(screen.getByRole("main")).getByText("Portishead")).toBeVisible();
 });
 
 test.each(["Pacific/Kiritimati", "Pacific/Pago_Pago"])(
@@ -86,6 +86,18 @@ test.each([false, null])("shows no label when explicit is %s", async (explicit) 
   const { container } = await openPage({ explicit });
 
   expect(container).not.toHaveTextContent(/explicit/i);
+});
+
+test("keeps names as they are when a browser translates the page", async () => {
+  await openPage();
+
+  const names = ["Glory Box", "Portishead", "Dummy (1994)", "Song a Day"];
+  for (const name of [...names, "Spotify", "MusicBrainz"]) {
+    for (const element of screen.getAllByText(name)) {
+      expect(element).toHaveAttribute("translate", "no");
+    }
+  }
+  expect(screen.getByText("Trip Hop")).not.toHaveAttribute("translate");
 });
 
 test("says nothing about listeners", async () => {
@@ -221,7 +233,7 @@ test("says that it is loading until the first answer comes", async () => {
 
   render(<App />);
 
-  expect(await findTitle("Loading today’s song")).toBeVisible();
+  expect(await findTitle("Loading today’s song…")).toBeVisible();
   expectMessageScreen();
 });
 
@@ -261,8 +273,8 @@ test("shows and announces a retry that fails at once, and keeps focus", async ()
   fireEvent.click(button);
   await settle();
 
-  expect(await findTitle("Loading today’s song")).toBeVisible();
-  expect(screen.getByRole("status")).toHaveTextContent("Loading today’s song");
+  expect(await findTitle("Loading today’s song…")).toBeVisible();
+  expect(screen.getByRole("status")).toHaveTextContent("Loading today’s song…");
   expect(button).toHaveFocus();
 
   expect(await findTitle("We couldn’t load today’s song")).toBeVisible();
@@ -295,7 +307,7 @@ test("tells screen readers about each change", async () => {
   render(<App />);
   // Changes are only announced inside an element that was already there.
   const status = screen.getByRole("status");
-  expect(status).toHaveTextContent("Loading today’s song");
+  expect(status).toHaveTextContent("Loading today’s song…");
   await waitFor(() =>
     expect(status).toHaveTextContent(
       "We couldn’t load today’s song. Please try again.",
@@ -321,7 +333,7 @@ test.each([
   ],
   [
     "the loading message",
-    "Loading today’s song",
+    "Loading today’s song…",
     prepareNoAnswer,
   ],
   ["the no picks message", "No song yet", () => prepareAnswer(NO_PICKS, 503)],

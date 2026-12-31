@@ -18,7 +18,7 @@ export default function App() {
     <>
       <header>
         <div className="bar">
-          <p>Song a Day</p>
+          <p translate="no">Song a Day</p>
           {pick && (
             <time dateTime={pick.date}>{DATE_FORMAT.format(new Date(pick.date))}</time>
           )}
@@ -27,9 +27,14 @@ export default function App() {
       {/* Screen readers announce changes to this, so it must always be here. */}
       <p role="status" className="visually-hidden">
         {note && `${note} `}
-        {pick
-          ? `${pick.title} by ${pick.artist}`
-          : [message.title, message.text].filter(Boolean).join(". ")}
+        {pick ? (
+          <>
+            <span translate="no">{pick.title}</span> by{" "}
+            <span translate="no">{pick.artist}</span>
+          </>
+        ) : (
+          [message.title, message.text].filter(Boolean).join(". ")
+        )}
       </p>
       <main>
         {pick ? (
@@ -70,13 +75,14 @@ function DailyPick({ pick, note }) {
       <div className="details">
         {note && <p className="note">{note}</p>}
         <div>
-          <h1>{pick.title}</h1>
+          <h1 translate="no">{pick.title}</h1>
           <p className="artist">
-            {pick.artist} {pick.explicit && <span className="explicit">Explicit</span>}
+            <span translate="no">{pick.artist}</span>{" "}
+            {pick.explicit && <span className="explicit">Explicit</span>}
           </p>
         </div>
         <dl>
-          {pick.album && <Fact label="Album" value={album} />}
+          {pick.album && <Fact label="Album" value={album} translate="no" />}
           <Fact label="Genre" value={pick.genre} />
           <Fact label="Popularity" value={pick.popularity_label} />
         </dl>
@@ -102,12 +108,17 @@ function Cover({ address, album }) {
       className="cover"
       src={address}
       crossOrigin={readsColours ? "anonymous" : undefined}
+      fetchPriority="high"
       alt={album ? `Cover of ${album}` : "Album cover"}
       onLoad={(event) => setHue(mainHue(event.currentTarget))}
       onError={() => setFailures(failures + 1)}
     />
   );
 }
+
+// The --background in App.css, repeated because a meta tag can't use CSS variables.
+const GREY_BACKGROUND = "#1d1d1d";
+const tintedBackground = (hue) => `oklch(0.23 0.028 ${hue})`;
 
 // Gives the whole page a hue, or leaves it grey if that is null.
 function usePageHue(hue) {
@@ -118,7 +129,13 @@ function usePageHue(hue) {
     const { style } = document.documentElement;
     style.setProperty("--hue", hue);
     style.setProperty("--strength", 1);
-    return () => style.setProperty("--strength", 0);
+    // Some browsers colour their own bars with this.
+    const themeColour = document.querySelector('meta[name="theme-color"]');
+    themeColour.content = tintedBackground(hue);
+    return () => {
+      style.setProperty("--strength", 0);
+      themeColour.content = GREY_BACKGROUND;
+    };
   }, [hue]);
 }
 
@@ -135,11 +152,11 @@ function Placeholder() {
   );
 }
 
-function Fact({ label, value }) {
+function Fact({ label, value, translate }) {
   return (
     <div>
       <dt>{label}</dt>
-      <dd>{value}</dd>
+      <dd translate={translate}>{value}</dd>
     </div>
   );
 }
@@ -180,10 +197,11 @@ function Credit() {
   );
 }
 
+// The text of each of these links is a name, so it is never translated.
 function NewTabLink({ address, children }) {
   return (
     <a href={address} target="_blank" rel="noopener">
-      {children}
+      <span translate="no">{children}</span>
       <span className="visually-hidden"> (opens in a new tab)</span>
     </a>
   );

@@ -3,7 +3,7 @@ import { useEffect, useRef, useState } from "react";
 const NOT_READY = "Today’s song isn’t ready yet. Here’s the latest one.";
 const COULD_NOT_CHECK =
   "We couldn’t check for today’s song. Here’s the last one we have.";
-const LOADING = { title: "Loading today’s song" };
+const LOADING = { title: "Loading today’s song…" };
 const NO_PICKS = {
   title: "No song yet",
   text: "The first one is on its way, so check back soon.",

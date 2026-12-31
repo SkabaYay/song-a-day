@@ -45,6 +45,14 @@
   box-sizing: border-box;
 }
 
+/* Stops the page bouncing at its ends, except on touch screens, where pulling
+   down reloads it. */
+@media (pointer: fine) {
+  html {
+    overscroll-behavior: none;
+  }
+}
+
 body,
 h1,
 h2,
@@ -68,7 +76,15 @@ a {
   color: var(--link);
 }
 
-a:hover {
+/* The :active styles below replace the browser's own flash on a tap. */
+a,
+button {
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+}
+
+a:hover,
+a:active {
   text-decoration-thickness: 2px;
 }
 
@@ -150,7 +166,8 @@ main {
   cursor: pointer;
 }
 
-.details button:hover {
+.details button:hover,
+.details button:active {
   background: var(--text);
 }
 
@@ -175,6 +192,7 @@ h1 {
   font-weight: 700;
   line-height: 1.12;
   letter-spacing: -0.01em;
+  text-wrap: balance;
 }
 
 .artist {
@@ -230,7 +248,8 @@ h2 {
   text-decoration: none;
 }
 
-.listen a:hover {
+.listen a:hover,
+.listen a:active {
   border-color: var(--link);
   background: var(--highlight);
 }

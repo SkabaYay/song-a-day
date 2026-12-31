@@ -179,7 +179,7 @@ test("replaces the failure message on returning after midnight UTC", async () =>
 test("shows a late Daily Pick when a newer request has failed", async () => {
   const late = prepareLateAnswer();
   render(<App />);
-  await findTitle("Loading today’s song");
+  await findTitle("Loading today’s song…");
 
   prepareNoConnection();
   leaveAndReturnAt("2026-12-31T00:00:01Z");
@@ -218,7 +218,7 @@ test("still updates after a clock that was ahead is corrected", async () => {
 test("ignores an old answer that arrives after a newer one", async () => {
   const late = prepareLateAnswer();
   render(<App />);
-  await findTitle("Loading today’s song");
+  await findTitle("Loading today’s song…");
 
   prepareAnswer(NEXT_PICK);
   leaveAndReturnAt("2026-12-31T00:00:01Z");
