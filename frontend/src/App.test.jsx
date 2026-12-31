@@ -141,11 +141,16 @@ test("says nothing about listeners", async () => {
   expect(container).not.toHaveTextContent(/listeners|12,?345/i);
 });
 
+// A link's text, without the part that only screen readers are told.
+function visibleName(link) {
+  return link.textContent.replace(" (opens in a new tab)", "");
+}
+
 function expectCredit() {
   const credit = within(screen.getByRole("contentinfo"));
   const links = credit
     .getAllByRole("link")
-    .map((link) => [link.textContent, link.getAttribute("href")]);
+    .map((link) => [visibleName(link), link.getAttribute("href")]);
   expect(links).toEqual([
     ["MusicBrainz", "https://musicbrainz.org/"],
     ["ListenBrainz", "https://listenbrainz.org/"],
@@ -167,7 +172,7 @@ function listeningLinks() {
 test("links to the full Song, going straight to it on Apple Music", async () => {
   await openPage({ apple_url: "https://music.apple.com/song/1" });
 
-  const links = listeningLinks().map((link) => [link.textContent, link.href]);
+  const links = listeningLinks().map((link) => [visibleName(link), link.href]);
 
   expect(links).toEqual([
     ["Spotify", "https://open.spotify.com/search/Portishead%20Glory%20Box"],
@@ -182,7 +187,7 @@ test("links to the full Song, going straight to it on Apple Music", async () => 
 test("searches Apple Music when there is no matched Song", async () => {
   await openPage({ apple_url: null });
 
-  expect(screen.getByRole("link", { name: "Apple Music" })).toHaveAttribute(
+  expect(screen.getByRole("link", { name: /^Apple Music/ })).toHaveAttribute(
     "href",
     "https://music.apple.com/search?term=Portishead%20Glory%20Box",
   );
@@ -205,11 +210,14 @@ test("searches for the whole of an awkward title", async () => {
   expect([spotify.hash, youtube.hash, apple.hash]).toEqual(["", "", ""]);
 });
 
-test("opens links in the same tab", async () => {
+test("opens every link in a new tab, and says so to screen readers", async () => {
   await openPage();
 
-  for (const link of screen.getAllByRole("link")) {
-    expect(link).not.toHaveAttribute("target");
+  const links = screen.getAllByRole("link");
+  expect(links).toHaveLength(6);
+  for (const link of links) {
+    expect(link).toHaveAttribute("target", "_blank");
+    expect(link).toHaveAccessibleName(/\(opens in a new tab\)$/);
   }
 });
 

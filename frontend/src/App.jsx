@@ -242,7 +242,7 @@ function ListeningLinks({ pick }) {
       <ul role="list">
         {Object.entries(links).map(([name, address]) => (
           <li key={name}>
-            <a href={address}>{name}</a>
+            <NewTabLink address={address}>{name}</NewTabLink>
           </li>
         ))}
       </ul>
@@ -253,9 +253,20 @@ function ListeningLinks({ pick }) {
 function Credit() {
   return (
     <footer>
-      Song data from <a href="https://musicbrainz.org/">MusicBrainz</a> and{" "}
-      <a href="https://listenbrainz.org/">ListenBrainz</a>. Covers from the{" "}
-      <a href="https://coverartarchive.org/">Cover Art Archive</a>.
+      Song data from{" "}
+      <NewTabLink address="https://musicbrainz.org/">MusicBrainz</NewTabLink> and{" "}
+      <NewTabLink address="https://listenbrainz.org/">ListenBrainz</NewTabLink>. Covers
+      from the{" "}
+      <NewTabLink address="https://coverartarchive.org/">Cover Art Archive</NewTabLink>.
     </footer>
+  );
+}
+
+function NewTabLink({ address, children }) {
+  return (
+    <a href={address} target="_blank" rel="noopener">
+      {children}
+      <span className="visually-hidden"> (opens in a new tab)</span>
+    </a>
   );
 }
