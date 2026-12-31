@@ -2,6 +2,7 @@ import { act, render, screen, within } from "@testing-library/react";
 import axe from "axe-core";
 import { expect, test, vi } from "vitest";
 
+import indexHtml from "../index.html?raw";
 import App from "./App.jsx";
 
 // What GET /api/today answers for a Daily Pick with every detail known.
@@ -143,8 +144,10 @@ test("credits the sources when there is no Daily Pick", async () => {
 
 test("passes the automated accessibility check", async () => {
   await openPage({ explicit: true });
-  document.documentElement.lang = "en";
-  document.title = "Song a Day";
+  // The language and title come from the file the page is built from.
+  const index = new DOMParser().parseFromString(indexHtml, "text/html");
+  document.documentElement.lang = index.documentElement.lang;
+  document.title = index.title;
 
   // The test browser draws nothing, so it can't judge colours.
   const results = await axe.run(document, {

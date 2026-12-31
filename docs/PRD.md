@@ -139,7 +139,7 @@ Ruled out: Last.fm and Deezer (non-commercial terms) and Spotify's API (restrict
 6. Clips (last, as they are optional)
 7. Deployment: web service, Postgres, daily job at an odd minute. Compare host prices with the owner before creating accounts.
 
-**Dev environment (Windows 11):** Python 3.12 installed. PostgreSQL 18.6 running on port 5432, tools in `C:\Program Files\PostgreSQL\18\bin`, not on PATH. Node.js 26 installed. The folder is not yet a git repository.
+**Dev environment (Windows 11):** Python 3.12 installed. PostgreSQL 18.6 running on port 5432, tools in `C:\Program Files\PostgreSQL\18\bin`, not on PATH. Node.js 26 installed.
 
 ## 11. Defaults and open questions
 

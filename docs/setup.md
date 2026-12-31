@@ -60,7 +60,7 @@ The tests use only the database in `TEST_DATABASE_URL`, which they empty and reb
 
 ## Frontend
 
-You need Node.js 22.22.2 or later, 24.15 or later, or 26. From the repo root, in PowerShell, install the packages:
+You need Node.js 22 (22.22.2 or later), 24 (24.15 or later), or 26 or later. From the repo root, in PowerShell, install the packages:
 
 ```powershell
 cd frontend

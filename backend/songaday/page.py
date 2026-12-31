@@ -1,7 +1,6 @@
 """The page itself, built by Vite from the frontend folder."""
 
 import mimetypes
-from pathlib import Path
 
 from flask import Blueprint, current_app, send_from_directory
 
@@ -22,7 +21,7 @@ blueprint = Blueprint("page", __name__)
 
 @blueprint.get("/")
 def index():
-    build = Path(current_app.config["PAGE_BUILD"])
+    build = current_app.config["PAGE_BUILD"]
     if not (build / "index.html").is_file():
         return NOT_BUILT, 503, {"Content-Type": "text/plain; charset=utf-8"}
     return send_from_directory(build, "index.html")
@@ -30,4 +29,4 @@ def index():
 
 @blueprint.get("/assets/<path:name>")
 def assets(name):
-    return send_from_directory(Path(current_app.config["PAGE_BUILD"]) / "assets", name)
+    return send_from_directory(current_app.config["PAGE_BUILD"] / "assets", name)

@@ -12,7 +12,7 @@ pytestmark = pytest.mark.usefixtures("now")
 
 @pytest.fixture
 def get_today(migrated_app, session):
-    """Ask for today's Daily Pick, as the page will."""
+    """Ask for today's Daily Pick, as the page does."""
     return lambda: migrated_app.test_client().get("/api/today")
 
 
