@@ -7,7 +7,11 @@ const css = readFileSync(join(import.meta.dirname, "App.css"), "utf8");
 
 // Each colour in the stylesheet, as its fixed lightness and chroma.
 const COLOURS = Object.fromEntries(
-  [...css.matchAll(/--(\w+): oklch\(([\d.]+) calc\(([\d.]+) \*/g)].map(
+  [
+    ...css.matchAll(
+      /--(\w+): oklab\(([\d.]+) calc\(([\d.]+) \* var\(--tint-a\)\) calc\(\3 \* var\(--tint-b\)\)\)/g,
+    ),
+  ].map(
     ([, name, lightness, chroma]) => [name, [Number(lightness), Number(chroma)]],
   ),
 );
@@ -40,22 +44,23 @@ function luminance([lightness, chroma], strength, hue) {
 
 function contrast(one, other, strength, hue) {
   const [dark, light] = [one, other]
-    .map((name) => luminance(COLOURS[name], strength, hue))
+    .map((colour) => luminance(colour, strength, hue))
     .sort((x, y) => x - y);
   return (light + 0.05) / (dark + 0.05);
 }
 
 test("measures contrast as WCAG does", () => {
-  COLOURS.white = [1, 0];
-  COLOURS.black = [0, 0];
+  const white = [1, 0];
+  const black = [0, 0];
 
-  expect(contrast("white", "black", 1, 0)).toBeCloseTo(21, 1);
+  expect(contrast(white, black, 1, 0)).toBeCloseTo(21, 1);
 });
 
 test.each(PAIRS)("%s is readable on %s for every hue, and in grey", (text, behind) => {
-  let lowest = contrast(text, behind, 0, 0);
+  const pair = [COLOURS[text], COLOURS[behind]];
+  let lowest = contrast(...pair, 0, 0);
   for (let hue = 0; hue < 360; hue += 1) {
-    lowest = Math.min(lowest, contrast(text, behind, 1, hue));
+    lowest = Math.min(lowest, contrast(...pair, 1, hue));
   }
 
   // The least that WCAG AA allows for text of this size.
@@ -67,6 +72,10 @@ test("only fades for Visitors who haven't asked for less motion", () => {
     /@media \(prefers-reduced-motion: no-preference\) \{([\s\S]*?)\n\}/,
   )[1];
 
-  expect(allowed).toMatch(/transition:[^;]*0\.6s/);
+  for (const part of ["--tint-a", "--tint-b"]) {
+    expect(allowed).toMatch(new RegExp(`transition:[^;]*${part} 0\\.6s`));
+    // A browser can only fade a property that has been declared as a number.
+    expect(css).toMatch(new RegExp(`@property ${part} \\{\\s*syntax: "<number>"`));
+  }
   expect(css.replace(allowed, "")).not.toMatch(/transition|animation/);
 });

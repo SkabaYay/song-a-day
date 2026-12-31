@@ -1,5 +1,11 @@
-/* Declaring this as a number lets it fade, taking every colour with it. */
-@property --strength {
+/* Declaring these as numbers lets them fade, taking every colour with them. */
+@property --tint-a {
+  syntax: "<number>";
+  inherits: true;
+  initial-value: 0;
+}
+
+@property --tint-b {
   syntax: "<number>";
   inherits: true;
   initial-value: 0;
@@ -12,21 +18,26 @@
   --hue: 0;
   --strength: 0;
 
-  --background: oklch(0.23 calc(0.028 * var(--strength)) var(--hue));
-  --button: oklch(0.28 calc(0.032 * var(--strength)) var(--hue));
-  --highlight: oklch(0.33 calc(0.04 * var(--strength)) var(--hue));
-  --line: oklch(0.35 calc(0.035 * var(--strength)) var(--hue));
-  --outline: oklch(0.48 calc(0.045 * var(--strength)) var(--hue));
-  --quiet: oklch(0.77 calc(0.03 * var(--strength)) var(--hue));
-  --link: oklch(0.84 calc(0.085 * var(--strength)) var(--hue));
-  --text: oklch(0.95 calc(0.01 * var(--strength)) var(--hue));
+  /* The hue as a position, so that fading from one to another goes straight
+     there and not through every hue between. */
+  --tint-a: calc(var(--strength) * cos(var(--hue) * 1deg));
+  --tint-b: calc(var(--strength) * sin(var(--hue) * 1deg));
+
+  --background: oklab(0.23 calc(0.028 * var(--tint-a)) calc(0.028 * var(--tint-b)));
+  --button: oklab(0.28 calc(0.032 * var(--tint-a)) calc(0.032 * var(--tint-b)));
+  --highlight: oklab(0.33 calc(0.04 * var(--tint-a)) calc(0.04 * var(--tint-b)));
+  --line: oklab(0.35 calc(0.035 * var(--tint-a)) calc(0.035 * var(--tint-b)));
+  --outline: oklab(0.48 calc(0.045 * var(--tint-a)) calc(0.045 * var(--tint-b)));
+  --quiet: oklab(0.77 calc(0.03 * var(--tint-a)) calc(0.03 * var(--tint-b)));
+  --link: oklab(0.84 calc(0.085 * var(--tint-a)) calc(0.085 * var(--tint-b)));
+  --text: oklab(0.95 calc(0.01 * var(--tint-a)) calc(0.01 * var(--tint-b)));
 
   color-scheme: dark;
 }
 
 @media (prefers-reduced-motion: no-preference) {
   :root {
-    transition: --strength 0.6s;
+    transition: --tint-a 0.6s, --tint-b 0.6s;
   }
 }
 

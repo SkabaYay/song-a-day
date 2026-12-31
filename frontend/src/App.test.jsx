@@ -472,6 +472,23 @@ test("shows a late Daily Pick when a newer request has failed", async () => {
   expect(await findTitle("Glory Box")).toBeVisible();
 });
 
+test("ignores an old failure that arrives after a newer answer", async () => {
+  prepareAnswer(NO_PICKS, 503);
+  render(<App />);
+  await findTitle("No song yet");
+
+  let failLate;
+  vi.stubGlobal("fetch", () => new Promise((_, reject) => (failLate = reject)));
+  leaveAndReturnAt("2026-12-30T13:00:00Z");
+  prepareAnswer(NO_PICKS, 503);
+  leaveAndReturnAt("2026-12-30T14:00:00Z");
+  await settle();
+  failLate(new TypeError("Failed to fetch"));
+  await settle();
+
+  expect(await findTitle("No song yet")).toBeVisible();
+});
+
 test("still updates after a clock that was ahead is corrected", async () => {
   setClock("2027-01-30T12:00:00Z");
   await openPage();
@@ -616,6 +633,11 @@ function pageColour() {
   };
 }
 
+function expectHue(hue) {
+  expect(pageColour().strength).toBe(1);
+  expect(Math.abs(pageColour().hue - hue)).toBeLessThan(1);
+}
+
 async function openPageWithCover(shares) {
   prepareCover(shares);
   await openPage();
@@ -633,8 +655,7 @@ test.each([
 ])("takes the hue of a cover with %s", async (_, shares, hue) => {
   await openPageWithCover(shares);
 
-  expect(pageColour().strength).toBe(1);
-  expect(Math.abs(pageColour().hue - hue)).toBeLessThan(1);
+  expectHue(hue);
 });
 
 test("counts neighbouring hues together", async () => {
@@ -719,6 +740,5 @@ test("goes back to grey until a new Daily Pick's cover has loaded", async () => 
 
   prepareCover([[RED, 1]]);
   fireEvent.load(screen.getByRole("img"));
-  expect(pageColour().strength).toBe(1);
-  expect(Math.abs(pageColour().hue - 29)).toBeLessThan(1);
+  expectHue(29);
 });

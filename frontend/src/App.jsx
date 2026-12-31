@@ -62,9 +62,12 @@ export default function App() {
     const date = utcToday();
     const answer = await askForToday();
     setShown((shown) => {
-      // Only a newer Daily Pick may replace a Song that is already showing.
-      const keepsSong = shown.pick && (!answer.pick || request < shown.request);
-      return keepsSong ? shown : { ...answer, askedOn: date, request };
+      const isLate = request < shown.request;
+      // A Daily Pick always beats a message. Otherwise the newer request wins.
+      const isWorse = answer.pick
+        ? shown.pick && isLate
+        : shown.pick || isLate;
+      return isWorse ? shown : { ...answer, askedOn: date, request };
     });
   }
 
@@ -169,6 +172,9 @@ function Cover({ address, album }) {
   const [failures, setFailures] = useState(0);
   const [hue, setHue] = useState(null);
   usePageHue(hue);
+  // Asking to read the colours makes the image fail if its host refuses, so a
+  // second attempt only shows it.
+  const readsColours = failures === 0;
   if (!address || failures > 1) {
     return <Placeholder />;
   }
@@ -177,9 +183,7 @@ function Cover({ address, album }) {
       key={failures}
       className="cover"
       src={address}
-      // Asking to read the colours makes the image fail if its host refuses, so
-      // the second attempt only shows it.
-      crossOrigin={failures === 0 ? "anonymous" : undefined}
+      crossOrigin={readsColours ? "anonymous" : undefined}
       alt={album ? `Cover of ${album}` : "Album cover"}
       onLoad={(event) => setHue(mainHue(event.currentTarget))}
       onError={() => setFailures(failures + 1)}
