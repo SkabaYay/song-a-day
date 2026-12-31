@@ -1,6 +1,6 @@
-import { act, fireEvent, render, screen, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import axe from "axe-core";
-import { expect, test, vi } from "vitest";
+import { beforeEach, expect, test, vi } from "vitest";
 
 import indexHtml from "../index.html?raw";
 import App from "./App.jsx";
@@ -22,8 +22,19 @@ const PICK = {
   clip_url: "https://audio.example/clip.m4a",
 };
 
+const NO_PICKS = { error: "No Daily Pick is available yet." };
+
+beforeEach(() => {
+  setClock("2026-12-30T12:00:00Z");
+});
+
+// Only dates are faked, so that waiting for the page still works.
+function setClock(time) {
+  vi.useFakeTimers({ toFake: ["Date"], now: new Date(time) });
+}
+
 function prepareAnswer(body, status = 200) {
-  vi.stubGlobal("fetch", async (address) => {
+  const fetch = vi.fn(async (address) => {
     if (address !== "/api/today") {
       throw new Error(`No answer was prepared for ${address}`);
     }
@@ -32,12 +43,24 @@ function prepareAnswer(body, status = 200) {
       headers: { "Content-Type": "application/json" },
     });
   });
+  vi.stubGlobal("fetch", fetch);
+  return fetch;
+}
+
+function prepareNoConnection() {
+  // What browsers do when a request can't be made.
+  vi.stubGlobal("fetch", () => Promise.reject(new TypeError("Failed to fetch")));
+}
+
+function findTitle(title) {
+  return screen.findByRole("heading", { level: 1, name: title });
 }
 
 async function openPage(details = {}, Page = App) {
-  prepareAnswer({ ...PICK, ...details });
+  const pick = { ...PICK, ...details };
+  prepareAnswer(pick);
   const page = render(<Page />);
-  await screen.findByRole("heading", { level: 1 });
+  await findTitle(pick.title);
   return page;
 }
 
@@ -132,35 +155,6 @@ test("credits the sources", async () => {
   expectCredit();
 });
 
-test("credits the sources when there is no Daily Pick", async () => {
-  prepareAnswer({ error: "No Daily Pick is available yet." }, 503);
-  render(<App />);
-  // Give the page time to receive the answer.
-  await act(() => new Promise((resolve) => setTimeout(resolve, 20)));
-
-  expectCredit();
-  expect(screen.queryByRole("heading", { level: 1 })).not.toBeInTheDocument();
-});
-
-test.each([
-  ["a cover", PICK],
-  ["a placeholder", { cover_url: null }],
-])("passes the automated accessibility check with %s", async (_, details) => {
-  await openPage({ ...details, explicit: true });
-  // The language and title come from the file the page is built from.
-  const index = new DOMParser().parseFromString(indexHtml, "text/html");
-  document.documentElement.lang = index.documentElement.lang;
-  document.title = index.title;
-
-  // The test browser draws nothing, so it can't judge colours.
-  const results = await axe.run(document, {
-    rules: { "color-contrast": { enabled: false } },
-  });
-
-  expect(results.passes).not.toHaveLength(0);
-  expect(results.violations).toEqual([]);
-});
-
 function listeningLinks() {
   const section = screen.getByRole("region", { name: "Listen to the full song" });
   return within(section).getAllByRole("link");
@@ -248,4 +242,261 @@ test("shows a placeholder when the cover fails to load", async () => {
   fireEvent.error(screen.getByRole("img"));
 
   expectPlaceholder();
+});
+
+function expectNoSong() {
+  expect(screen.queryByRole("term")).not.toBeInTheDocument();
+  expect(screen.queryByText("Listen to the full song")).not.toBeInTheDocument();
+  expectPlaceholder();
+  expectCredit();
+}
+
+test("says that it is loading until the first answer comes", async () => {
+  vi.stubGlobal("fetch", () => new Promise(() => {}));
+
+  render(<App />);
+
+  expect(await findTitle("Loading today\u2019s song")).toBeVisible();
+  expectNoSong();
+});
+
+test("says when nothing has been picked yet", async () => {
+  prepareAnswer(NO_PICKS, 503);
+
+  render(<App />);
+
+  expect(await findTitle("No song yet")).toBeVisible();
+  expect(
+    screen.getByText("The first one is on its way, so check back soon."),
+  ).toBeVisible();
+  expect(screen.queryByRole("button")).not.toBeInTheDocument();
+  expectNoSong();
+});
+
+test.each([
+  ["the API fails", () => prepareAnswer("Internal Server Error", 500)],
+  ["there is no connection", prepareNoConnection],
+])("offers to try again when %s", async (_, prepareFailure) => {
+  prepareFailure();
+  render(<App />);
+  expect(await findTitle("We couldn\u2019t load today\u2019s song")).toBeVisible();
+  expectNoSong();
+
+  prepareAnswer(PICK);
+  fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+
+  expect(await findTitle("Glory Box")).toBeVisible();
+  expect(screen.queryByRole("button")).not.toBeInTheDocument();
+});
+
+const NOTE = "Today’s song isn’t ready yet. Here’s the latest one.";
+
+test("explains an earlier Daily Pick, under its real date", async () => {
+  await openPage({ date: "2026-12-28" });
+
+  expect(screen.getByText(NOTE)).toBeVisible();
+  expect(screen.getByText("28 December 2026")).toBeVisible();
+});
+
+test.each([
+  ["Pacific/Kiritimati", "just before midnight", "2026-12-30T23:59:59Z", false],
+  ["Pacific/Kiritimati", "just after midnight", "2026-12-31T00:00:01Z", true],
+  ["Pacific/Pago_Pago", "just before midnight", "2026-12-30T23:59:59Z", false],
+  ["Pacific/Pago_Pago", "just after midnight", "2026-12-31T00:00:01Z", true],
+])("in %s, goes by the UTC date %s", async (timeZone, _, time, isEarlier) => {
+  vi.stubEnv("TZ", timeZone);
+  setClock(time);
+
+  await openPage({ date: "2026-12-30" });
+
+  expect(Boolean(screen.queryByText(NOTE))).toBe(isEarlier);
+});
+
+function setTabVisibility(state) {
+  vi.spyOn(document, "visibilityState", "get").mockReturnValue(state);
+  fireEvent(document, new Event("visibilitychange"));
+}
+
+function leaveAndReturnAt(time) {
+  setTabVisibility("hidden");
+  setClock(time);
+  setTabVisibility("visible");
+}
+
+// Gives the page time to act on anything it has been told.
+async function settle() {
+  await act(() => new Promise((resolve) => setTimeout(resolve, 20)));
+}
+
+const NEXT_PICK = {
+  ...PICK,
+  date: "2026-12-31",
+  title: "Lithium",
+  artist: "Nirvana",
+  cover_url: "https://coverartarchive.org/release/another/front-500",
+};
+
+test("shows the new Daily Pick on returning after midnight UTC", async () => {
+  setClock("2026-12-30T23:59:59Z");
+  await openPage();
+  // The old cover's failure must not hide the new one.
+  fireEvent.error(screen.getByRole("img"));
+
+  prepareAnswer(NEXT_PICK);
+  leaveAndReturnAt("2026-12-31T00:00:01Z");
+
+  expect(await findTitle("Lithium")).toBeVisible();
+  expect(screen.getByText("31 December 2026")).toBeVisible();
+  expect(screen.getByRole("img")).toHaveAttribute("src", NEXT_PICK.cover_url);
+  expect(screen.queryByText("Glory Box")).not.toBeInTheDocument();
+});
+
+test("keeps showing the old Song while asking for the new one", async () => {
+  await openPage();
+
+  vi.stubGlobal("fetch", () => new Promise(() => {}));
+  leaveAndReturnAt("2026-12-31T00:00:01Z");
+  await settle();
+
+  expect(await findTitle("Glory Box")).toBeVisible();
+});
+
+test("asks for nothing on returning on the same UTC date", async () => {
+  vi.stubEnv("TZ", "Pacific/Kiritimati");
+  // Midnight passes in Kiritimati while the Visitor is away, but not in UTC.
+  setClock("2026-12-30T09:59:00Z");
+  await openPage();
+  const fetch = prepareAnswer(NEXT_PICK);
+
+  leaveAndReturnAt("2026-12-30T23:59:59Z");
+  await settle();
+
+  expect(fetch).not.toHaveBeenCalled();
+});
+
+test("asks only once after each midnight", async () => {
+  await openPage();
+  const fetch = prepareAnswer(NEXT_PICK);
+
+  leaveAndReturnAt("2026-12-31T08:00:00Z");
+  await findTitle("Lithium");
+  leaveAndReturnAt("2026-12-31T09:00:00Z");
+  await settle();
+
+  expect(fetch).toHaveBeenCalledTimes(1);
+});
+
+test("never asks while the Visitor is looking or away", async () => {
+  // Fake every timer, so that any the page had set would go off.
+  vi.useFakeTimers({
+    shouldAdvanceTime: true,
+    now: new Date("2026-12-30T23:59:00Z"),
+  });
+  await openPage();
+  const fetch = prepareAnswer(NEXT_PICK);
+
+  act(() => vi.advanceTimersByTime(2 * 60 * 60 * 1000));
+  setTabVisibility("hidden");
+  act(() => vi.advanceTimersByTime(2 * 60 * 60 * 1000));
+
+  expect(fetch).not.toHaveBeenCalled();
+});
+
+test.each([
+  ["the API fails", () => prepareAnswer("Internal Server Error", 500)],
+  ["there is no connection", prepareNoConnection],
+  ["the API has no Daily Pick", () => prepareAnswer(NO_PICKS, 503)],
+])("keeps the Song when %s, and asks on the next return", async (_, prepareFailure) => {
+  await openPage();
+
+  prepareFailure();
+  leaveAndReturnAt("2026-12-31T08:00:00Z");
+  await settle();
+  expect(await findTitle("Glory Box")).toBeVisible();
+
+  prepareAnswer(NEXT_PICK);
+  leaveAndReturnAt("2026-12-31T09:00:00Z");
+  expect(await findTitle("Lithium")).toBeVisible();
+});
+
+test("replaces a message on returning after midnight UTC", async () => {
+  prepareAnswer(NO_PICKS, 503);
+  render(<App />);
+  await findTitle("No song yet");
+
+  prepareAnswer(NEXT_PICK);
+  leaveAndReturnAt("2026-12-31T00:00:01Z");
+
+  expect(await findTitle("Lithium")).toBeVisible();
+});
+
+test("ignores an old answer that arrives after a newer one", async () => {
+  let answerLate;
+  vi.stubGlobal("fetch", () => new Promise((resolve) => (answerLate = resolve)));
+  render(<App />);
+  await findTitle("Loading today’s song");
+
+  prepareAnswer(NEXT_PICK);
+  leaveAndReturnAt("2026-12-31T00:00:01Z");
+  await findTitle("Lithium");
+  answerLate(new Response(JSON.stringify(PICK)));
+  await settle();
+
+  expect(await findTitle("Lithium")).toBeVisible();
+});
+
+test("tells screen readers about each change", async () => {
+  prepareNoConnection();
+  render(<App />);
+  // Changes are only announced inside an element that was already there.
+  const status = screen.getByRole("status");
+  expect(status).toHaveTextContent("Loading today’s song");
+  await waitFor(() =>
+    expect(status).toHaveTextContent("We couldn’t load today’s song"),
+  );
+
+  prepareAnswer(PICK);
+  fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+  await waitFor(() => expect(status).toHaveTextContent("Glory Box by Portishead"));
+
+  prepareAnswer(NEXT_PICK);
+  leaveAndReturnAt("2026-12-31T00:00:01Z");
+  await waitFor(() => expect(status).toHaveTextContent("Lithium by Nirvana"));
+  expect(status).toBeInTheDocument();
+});
+
+test.each([
+  ["a Daily Pick", "Glory Box", () => prepareAnswer({ ...PICK, explicit: true })],
+  [
+    "an earlier Daily Pick with no cover",
+    "Glory Box",
+    () => prepareAnswer({ ...PICK, date: "2026-12-28", cover_url: null }),
+  ],
+  [
+    "the loading message",
+    "Loading today’s song",
+    () => vi.stubGlobal("fetch", () => new Promise(() => {})),
+  ],
+  ["the no picks message", "No song yet", () => prepareAnswer(NO_PICKS, 503)],
+  [
+    "the failure message",
+    "We couldn’t load today’s song",
+    prepareNoConnection,
+  ],
+])("passes the automated accessibility check with %s", async (_, title, prepare) => {
+  // The language and title come from the file the page is built from.
+  const index = new DOMParser().parseFromString(indexHtml, "text/html");
+  document.documentElement.lang = index.documentElement.lang;
+  document.title = index.title;
+  prepare();
+  render(<App />);
+  await findTitle(title);
+
+  // The test browser draws nothing, so it can't judge colours.
+  const results = await axe.run(document, {
+    rules: { "color-contrast": { enabled: false } },
+  });
+
+  expect(results.passes).not.toHaveLength(0);
+  expect(results.violations).toEqual([]);
 });

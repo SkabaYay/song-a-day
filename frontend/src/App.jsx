@@ -8,18 +8,76 @@ const DATE_FORMAT = new Intl.DateTimeFormat("en-GB", {
   timeZone: "UTC",
 });
 
+const LOADING = { title: "Loading today’s song" };
+const NO_PICKS = {
+  title: "No song yet",
+  text: "The first one is on its way, so check back soon.",
+};
+const FAILED = {
+  title: "We couldn’t load today’s song",
+  text: "Please try again.",
+  canRetry: true,
+};
+
+// Like the API's dates, "2026-12-30". These sort in date order as text.
+function utcToday() {
+  return new Date().toISOString().slice(0, 10);
+}
+
+// Returns either the Daily Pick or the message to show without one.
+async function askForToday() {
+  try {
+    const response = await fetch("/api/today");
+    if (response.status === 503) {
+      return { message: NO_PICKS };
+    }
+    if (response.ok) {
+      return { pick: await response.json() };
+    }
+  } catch {
+    // There was no connection, or the answer couldn't be read.
+  }
+  return { message: FAILED };
+}
+
+function startLoading() {
+  return { message: LOADING, askedOn: utcToday() };
+}
+
 export default function App() {
-  const [pick, setPick] = useState(null);
+  // What the page shows, and the UTC date when it asked for it.
+  const [{ pick, message, askedOn }, setAnswer] = useState(startLoading);
+
+  async function load() {
+    const askedOn = utcToday();
+    const answer = await askForToday();
+    setAnswer((shown) => {
+      const isOutOfDate = askedOn < shown.askedOn;
+      const wouldLoseSong = shown.pick && !answer.pick;
+      return isOutOfDate || wouldLoseSong ? shown : { ...answer, askedOn };
+    });
+  }
+
+  function retry() {
+    setAnswer(startLoading());
+    load();
+  }
 
   useEffect(() => {
-    async function load() {
-      const response = await fetch("/api/today");
-      if (response.ok) {
-        setPick(await response.json());
-      }
-    }
     load();
   }, []);
+
+  useEffect(() => {
+    // Only on returning to the tab, so the Song never changes under a Visitor.
+    function refreshAfterMidnight() {
+      if (document.visibilityState === "visible" && utcToday() !== askedOn) {
+        load();
+      }
+    }
+    document.addEventListener("visibilitychange", refreshAfterMidnight);
+    return () =>
+      document.removeEventListener("visibilitychange", refreshAfterMidnight);
+  }, [askedOn]);
 
   return (
     <>
@@ -31,19 +89,52 @@ export default function App() {
           )}
         </div>
       </header>
-      <main>{pick && <DailyPick pick={pick} />}</main>
+      {/* Screen readers announce changes to this, so it must always be here. */}
+      <p role="status" className="visually-hidden">
+        {pick ? `${pick.title} by ${pick.artist}` : message.title}
+      </p>
+      <main>
+        {pick ? (
+          <DailyPick pick={pick} isEarlier={pick.date < askedOn} />
+        ) : (
+          <Message {...message} onRetry={retry} />
+        )}
+      </main>
       <Credit />
     </>
   );
 }
 
-function DailyPick({ pick }) {
+function Message({ title, text, canRetry, onRetry }) {
+  return (
+    <>
+      <Placeholder />
+      <div className="details">
+        <h1>{title}</h1>
+        {text && <p>{text}</p>}
+        {canRetry && (
+          <button type="button" onClick={onRetry}>
+            Try again
+          </button>
+        )}
+      </div>
+    </>
+  );
+}
+
+function DailyPick({ pick, isEarlier }) {
   // The year belongs to the album's release, so it means nothing alone.
   const album = pick.year ? `${pick.album} (${pick.year})` : pick.album;
   return (
     <>
-      <Cover address={pick.cover_url} album={pick.album} />
+      {/* The key gives a new cover a fresh start if the last one failed. */}
+      <Cover key={pick.cover_url} address={pick.cover_url} album={pick.album} />
       <div className="details">
+        {isEarlier && (
+          <p className="note">
+            Today’s song isn’t ready yet. Here’s the latest one.
+          </p>
+        )}
         <div>
           <h1>{pick.title}</h1>
           <p className="artist">
